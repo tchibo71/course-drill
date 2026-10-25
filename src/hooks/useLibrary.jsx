@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 
 const EMPTY = { totalCards: 0, mastered: 0, learning: 0, tracked: 0, fresh: 0, due: 0, flagged: 0, mastery: 0 };
@@ -7,14 +7,31 @@ const EMPTY_COURSE = { cards: 0, blocks: 0, modules: 0, tracked: 0, mastered: 0,
 const rowsToMap = (rows, field) =>
   new Map((Array.isArray(rows) ? rows : []).map((r) => [r[field], r.count || 0]));
 
-// Shared library view: the course list plus per-course totals from server-side aggregation.
-// Pass { withBlocks: true } to also get every block with its own mastery, for the dashboard.
-export default function useLibrary({ withBlocks = false } = {}) {
-  const [courses, setCourses] = useState([]);
-  const [blocks, setBlocks] = useState([]);
-  const [stats, setStats] = useState(EMPTY);
-  const [perCourse, setPerCourse] = useState({});
-  const [loading, setLoading] = useState(true);
+const LibraryContext = createContext(null);
+
+// The whole app reads one set of library numbers, fetched once when the shell mounts —
+// so moving between pages never re-runs the same aggregates.
+export function LibraryProvider({ children }) {
+  const [data, setData] = useState({ courses: [], blocks: [], perCourse: {}, stats: EMPTY, loading: true });
+  const [nonce, setNonce] = useState(0);
+  const timer = useRef(null);
+
+  // Pages ask for a refresh after an action that changes the deck; a burst of those
+  // collapses into a single refetch, keeping the app well inside its request limit.
+  const refresh = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setNonce((n) => n + 1);
+    }, 1500);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
 
   useEffect(() => {
     let alive = true;
@@ -41,29 +58,13 @@ export default function useLibrary({ withBlocks = false } = {}) {
         base44.entities.Module.aggregate({ groupBy: 'course_id' }),
         base44.entities.CardProgress.aggregate({ groupBy: 'course_id' }),
         base44.entities.CardProgress.aggregate({ query: { streak: { $gte: 3 } }, groupBy: 'course_id' }),
-        base44.entities.CardProgress.aggregate({
-          query: { due_date: { $lte: now } },
-          groupBy: 'course_id',
-        }),
+        base44.entities.CardProgress.aggregate({ query: { due_date: { $lte: now } }, groupBy: 'course_id' }),
         base44.entities.Card.count({ verification_status: 'flagged' }),
-        withBlocks
-          ? base44.entities.Block.list({ sort: '-created_date', limit: 200 })
-          : Promise.resolve({ items: [] }),
-        withBlocks
-          ? base44.entities.Card.aggregate({ query: { active: true }, groupBy: 'block_id' })
-          : Promise.resolve({ rows: [] }),
-        withBlocks
-          ? base44.entities.CardProgress.aggregate({ groupBy: 'block_id' })
-          : Promise.resolve({ rows: [] }),
-        withBlocks
-          ? base44.entities.CardProgress.aggregate({ query: { streak: { $gte: 3 } }, groupBy: 'block_id' })
-          : Promise.resolve({ rows: [] }),
-        withBlocks
-          ? base44.entities.CardProgress.aggregate({
-              query: { due_date: { $lte: now } },
-              groupBy: 'block_id',
-            })
-          : Promise.resolve({ rows: [] }),
+        base44.entities.Block.list({ sort: '-created_date', limit: 200 }),
+        base44.entities.Card.aggregate({ query: { active: true }, groupBy: 'block_id' }),
+        base44.entities.CardProgress.aggregate({ groupBy: 'block_id' }),
+        base44.entities.CardProgress.aggregate({ query: { streak: { $gte: 3 } }, groupBy: 'block_id' }),
+        base44.entities.CardProgress.aggregate({ query: { due_date: { $lte: now } }, groupBy: 'block_id' }),
       ]);
 
       if (!alive) return;
@@ -123,18 +124,21 @@ export default function useLibrary({ withBlocks = false } = {}) {
         };
       });
 
-      setCourses(list);
-      setBlocks(blockList);
-      setPerCourse(per);
-      setStats(totals);
-      setLoading(false);
+      setData({ courses: list, blocks: blockList, perCourse: per, stats: totals, loading: false });
     })().catch(() => {
-      if (alive) setLoading(false);
+      if (alive) setData((prev) => ({ ...prev, loading: false }));
     });
     return () => {
       alive = false;
     };
-  }, [withBlocks]);
+  }, [nonce]);
 
-  return { courses, blocks, perCourse, stats, loading };
+  return <LibraryContext.Provider value={{ ...data, refresh }}>{children}</LibraryContext.Provider>;
+}
+
+// Library numbers for the current user: courses, blocks, mastery, and a refresh handle.
+export default function useLibrary() {
+  const value = useContext(LibraryContext);
+  if (!value) throw new Error('useLibrary must be used inside LibraryProvider');
+  return value;
 }

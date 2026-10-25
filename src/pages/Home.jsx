@@ -11,7 +11,7 @@ import { gradeFor } from '@/lib/grade';
 import useLibrary from '@/hooks/useLibrary';
 
 export default function Home() {
-  const { courses, blocks, perCourse, stats, loading } = useLibrary({ withBlocks: true });
+  const { courses, blocks, perCourse, stats, loading } = useLibrary();
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   const grade = gradeFor(stats.mastery);
 

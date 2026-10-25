@@ -11,9 +11,11 @@ import MasteryBar from '@/components/MasteryBar';
 import GradeBadge from '@/components/GradeBadge';
 import Tag from '@/components/Tag';
 import { SRS } from '@/lib/srs';
+import useLibrary from '@/hooks/useLibrary';
 
 export default function BlockDetail() {
   const { blockId } = useParams();
+  const { refresh } = useLibrary();
   const [loading, setLoading] = useState(true);
   const [block, setBlock] = useState(null);
   const [modules, setModules] = useState([]);
@@ -25,7 +27,7 @@ export default function BlockDetail() {
   const [status, setStatus] = useState('');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
 
-  async function load() {
+  async function load(withRefresh = false) {
     const [b, modulePage, cardPage, progressPage, coursePage] = await Promise.all([
       base44.entities.Block.get(blockId),
       base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 }),
@@ -39,6 +41,7 @@ export default function BlockDetail() {
     setProgress(progressPage?.items || []);
     setCourses(coursePage?.items || []);
     setLoading(false);
+    if (withRefresh) refresh();
   }
 
   useEffect(() => {
@@ -107,7 +110,7 @@ export default function BlockDetail() {
     setBusyId(module.id);
     setStatus(`Building cards for ${module.title}…`);
     await base44.functions.invoke('generateModuleCards', { module_id: module.id });
-    await load();
+    await load(true);
     setStatus('');
     setBusyId('');
   }
@@ -122,12 +125,12 @@ export default function BlockDetail() {
         await base44.functions.invoke('generateModuleCards', { module_id: pending[i].id });
       } catch (e) {
         setStatus(`Stopped at module ${i + 1}. The rest were left untouched.`);
-        await load();
+        await load(true);
         setBusyId('');
         return;
       }
     }
-    await load();
+    await load(true);
     setBusyId('');
     setStatus('');
   }
@@ -137,7 +140,7 @@ export default function BlockDetail() {
     setStatus(`Finding gaps in ${module.title} and sourcing cards…`);
     try {
       const res = await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
-      await load();
+      await load(true);
       const created = res?.data?.created ?? 0;
       const gaps = res?.data?.gaps?.length ?? 0;
       setStatus(
@@ -160,7 +163,7 @@ export default function BlockDetail() {
         block_id: blockId,
         partner_course_id: partnerCourse,
       });
-      await load();
+      await load(true);
       const created = res?.data?.created ?? 0;
       setStatus(created ? `${created} connecting cards added across modules.` : 'No connecting card could be built.');
     } catch (e) {
@@ -177,7 +180,7 @@ export default function BlockDetail() {
     setStatus('Checking every card against the source document…');
     try {
       const res = await base44.functions.invoke('verifyCards', { block_id: blockId });
-      await load();
+      await load(true);
       const flagged = res?.data?.flagged ?? 0;
       const checked = res?.data?.checked ?? 0;
       setStatus(

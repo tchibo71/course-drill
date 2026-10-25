@@ -6,11 +6,13 @@ import PageHeader from '@/components/PageHeader';
 import ModuleRow from '@/components/ModuleRow';
 import EmptyState from '@/components/EmptyState';
 import { accentForSeed } from '@/lib/theme';
+import useLibrary from '@/hooks/useLibrary';
 
 const STEPS = { SETUP: 'setup', PARSING: 'parsing', MODULES: 'modules' };
 
 export default function Upload() {
   const navigate = useNavigate();
+  const { refresh } = useLibrary();
   const urlParams = new URLSearchParams(window.location.search);
   const presetCourse = urlParams.get('course') || '';
 
@@ -75,6 +77,7 @@ export default function Upload() {
         { sort: 'position', limit: 60 }
       );
       setModules(modulePage?.items || []);
+      refresh();
       setMessage('');
       setStep(STEPS.MODULES);
     } catch (e) {
@@ -91,6 +94,7 @@ export default function Upload() {
       await base44.functions.invoke('generateModuleCards', { module_id: module.id });
       const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
       setModules(modulePage?.items || []);
+      refresh();
       setMessage('');
     } catch (e) {
       setMessage('That module could not build cards. Try it again on its own.');
@@ -110,6 +114,7 @@ export default function Upload() {
         setMessage(`Stopped at module ${i + 1}. Generate the rest individually.`);
         const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
         setModules(modulePage?.items || []);
+      refresh();
         setBusyId('');
         return;
       }
@@ -127,6 +132,7 @@ export default function Upload() {
       const res = await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
       const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
       setModules(modulePage?.items || []);
+      refresh();
       const created = res?.data?.created ?? 0;
       setMessage(created ? `${created} cited supplemental cards added.` : res?.data?.message || '');
     } catch (e) {
@@ -143,6 +149,7 @@ export default function Upload() {
       const res = await base44.functions.invoke('addConnectingCards', { block_id: blockId });
       const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
       setModules(modulePage?.items || []);
+      refresh();
       const created = res?.data?.created ?? 0;
       setMessage(created ? `${created} connecting cards added across modules.` : '');
     } catch (e) {
