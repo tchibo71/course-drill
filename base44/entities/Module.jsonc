@@ -27,11 +27,68 @@
     "source_text": {
       "type": "string"
     },
+    "extraction": {
+      "type": "object",
+      "properties": {
+        "key_facts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "numbers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "formulas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "procedures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "symptom_causes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "key_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "identified_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "card_count": {
       "type": "number",
       "default": 0
     },
     "supplemental_count": {
+      "type": "number",
+      "default": 0
+    },
+    "connecting_count": {
       "type": "number",
       "default": 0
     },

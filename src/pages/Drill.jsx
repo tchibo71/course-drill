@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Loader2, X } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import DrillCard from '@/components/drill/DrillCard';
 import DrillSummary from '@/components/drill/DrillSummary';
 import GradePanel from '@/components/drill/GradePanel';
+import GradeButtons from '@/components/drill/GradeButtons';
 import EmptyState from '@/components/EmptyState';
 import LoadingBlock from '@/components/LoadingBlock';
-import { applyAnswer, isDue, SRS } from '@/lib/srs';
+import { applyReview, isDue, previewIntervals, suggestGrade, SRS } from '@/lib/srs';
 import { blankCount, cardKind, gradeObjective, isWrittenCard } from '@/lib/answerCheck';
 
 const SESSION_CAP = 40;
@@ -28,7 +29,7 @@ export default function Drill() {
   const [selected, setSelected] = useState([]);
   const [blanks, setBlanks] = useState([]);
   const [text, setText] = useState('');
-  const [result, setResult] = useState(null);
+  const [outcome, setOutcome] = useState(null);
   const [error, setError] = useState('');
   const [stats, setStats] = useState({ reviewed: 0, correct: 0, reinforced: 0 });
 
@@ -92,10 +93,13 @@ export default function Drill() {
     setSelected([]);
     setBlanks(card ? new Array(blankCount(card.prompt)).fill('') : []);
     setText('');
-    setResult(null);
+    setOutcome(null);
     setError('');
     setPhase('answering');
   }, [index, card]);
+
+  const previews = useMemo(() => previewIntervals(card ? progressMap[card.id] : null), [card, progressMap]);
+  const suggested = outcome ? suggestGrade(outcome) : 'good';
 
   const submit = useCallback(
     async (override = {}) => {
@@ -117,40 +121,51 @@ export default function Drill() {
       setError('');
       setPhase('grading');
 
-      let outcome;
+      let result;
       if (isWrittenCard(card)) {
         const response = await base44.functions.invoke('gradeResponse', {
           card_id: card.id,
           user_answer: payload,
         });
-        outcome = response?.data;
-        if (!outcome || outcome.error) {
-          setError(outcome?.error || 'The evaluator could not score that answer. Try again.');
+        result = response?.data;
+        if (!result || result.error) {
+          setError(result?.error || 'The evaluator could not score that answer. Try again.');
           setPhase('answering');
           return;
         }
       } else {
-        outcome = gradeObjective(card, { selected: picked, blanks: filled });
+        result = gradeObjective(card, { selected: picked, blanks: filled });
       }
+
+      result = { ...result, _answer: payload };
+      setOutcome(result);
+      setPhase('reviewed');
+    },
+    [card, phase, selected, blanks, text, kind]
+  );
+
+  const chooseGrade = useCallback(
+    async (grade) => {
+      if (!card || phase !== 'reviewed') return;
+      setPhase('saving');
 
       const before = progressMap[card.id];
-      const incoming = applyAnswer(before, outcome.correct);
-      const crossedIntoMastery = (before?.streak || 0) < SRS.MASTERY_STREAK && incoming.streak >= SRS.MASTERY_STREAK;
+      const incoming = applyReview(before, grade);
+      const crossed =
+        (before?.streak || 0) < SRS.MASTERY_STREAK && incoming.streak >= SRS.MASTERY_STREAK;
 
-      if (before) {
-        const saved = await base44.entities.CardProgress.update(before.id, incoming);
-        setProgressMap((prev) => ({ ...prev, [card.id]: saved }));
-      } else {
-        const saved = await base44.entities.CardProgress.create({
-          card_id: card.id,
-          course_id: card.course_id,
-          block_id: card.block_id,
-          module_id: card.module_id,
-          ...incoming,
-        });
-        setProgressMap((prev) => ({ ...prev, [card.id]: saved }));
-      }
+      const saved = before
+        ? await base44.entities.CardProgress.update(before.id, incoming)
+        : await base44.entities.CardProgress.create({
+            card_id: card.id,
+            course_id: card.course_id,
+            block_id: card.block_id,
+            module_id: card.module_id,
+            ...incoming,
+          });
+      setProgressMap((prev) => ({ ...prev, [card.id]: saved }));
 
+      const correct = grade !== 'again';
       await base44.entities.Attempt.create({
         card_id: card.id,
         course_id: card.course_id,
@@ -158,33 +173,31 @@ export default function Drill() {
         module_id: card.module_id,
         card_type: card.type,
         card_prompt: String(card.prompt || '').slice(0, 400),
-        user_answer: payload.slice(0, 2000),
-        correct: Boolean(outcome.correct),
-        score: Number(outcome.score) || 0,
-        scores: outcome.scores || undefined,
-        feedback: outcome.feedback || '',
+        user_answer: String(outcome?._answer || '').slice(0, 2000),
+        grade,
+        interval_days: incoming.interval_days,
+        correct,
+        score: Number(outcome?.score) || 0,
+        scores: outcome?.scores || undefined,
+        feedback: outcome?.feedback || '',
       });
 
-      setResult(outcome);
       setStats((prev) => ({
         reviewed: prev.reviewed + 1,
-        correct: prev.correct + (outcome.correct ? 1 : 0),
-        reinforced: prev.reinforced + (crossedIntoMastery ? 1 : 0),
+        correct: prev.correct + (correct ? 1 : 0),
+        reinforced: prev.reinforced + (crossed ? 1 : 0),
       }));
-      setPhase('reviewed');
-    },
-    [card, phase, selected, blanks, text, kind, progressMap]
-  );
 
-  function advance() {
-    if (index + 1 >= queue.length) {
-      base44.analytics.track({
-        eventName: 'drill_session_complete',
-        properties: { mode, scope: moduleId ? 'module' : blockId ? 'block' : courseId ? 'course' : 'all' },
-      });
-    }
-    setIndex((i) => i + 1);
-  }
+      if (index + 1 >= queue.length) {
+        base44.analytics.track({
+          eventName: 'drill_session_complete',
+          properties: { mode, scope: moduleId ? 'module' : blockId ? 'block' : courseId ? 'course' : 'all' },
+        });
+      }
+      setIndex((i) => i + 1);
+    },
+    [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, blockId, courseId]
+  );
 
   if (loading) {
     return (
@@ -208,7 +221,12 @@ export default function Drill() {
           action={
             <div className="flex flex-wrap justify-center gap-2.5">
               <Link
-                to={`/drill?${new URLSearchParams({ ...(moduleId && { module: moduleId }), ...(blockId && { block: blockId }), ...(courseId && { course: courseId }), mode: 'cram' }).toString()}`}
+                to={`/drill?${new URLSearchParams({
+                  ...(moduleId && { module: moduleId }),
+                  ...(blockId && { block: blockId }),
+                  ...(courseId && { course: courseId }),
+                  mode: 'cram',
+                }).toString()}`}
                 className="rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
               >
                 Cram everything
@@ -232,7 +250,7 @@ export default function Drill() {
   }
 
   const pct = Math.round((index / queue.length) * 100);
-  const revealed = phase === 'reviewed';
+  const revealed = phase === 'reviewed' || phase === 'saving';
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -264,9 +282,7 @@ export default function Drill() {
           selected={selected}
           onPick={(choice) => {
             if (kind === 'multi_select') {
-              setSelected((prev) =>
-                prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]
-              );
+              setSelected((prev) => (prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]));
             } else {
               setSelected([choice]);
               submit({ selected: [choice] });
@@ -281,37 +297,35 @@ export default function Drill() {
 
         {error ? <p className="mt-3 text-sm text-rose-300">{error}</p> : null}
 
-        {phase === 'reviewed' ? <GradePanel result={result} card={card} /> : null}
+        {phase === 'reviewed' ? <GradePanel result={outcome} card={card} /> : null}
 
-        <div className="mt-5 flex items-center justify-between gap-3">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            {revealed
-              ? `Next in ${progressMap[card.id]?.interval_days || 1} ${(progressMap[card.id]?.interval_days || 1) === 1 ? 'day' : 'days'}`
-              : kind === 'single'
-                ? 'Tap an answer'
-                : 'Answer, then submit'}
-          </span>
-          {revealed ? (
-            <button
-              type="button"
-              onClick={advance}
-              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98]"
-            >
-              {index + 1 >= queue.length ? 'Finish' : 'Next card'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          ) : kind === 'single' ? null : (
-            <button
-              type="button"
-              onClick={() => submit()}
-              disabled={phase === 'grading'}
-              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98] disabled:opacity-60"
-            >
-              {phase === 'grading' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {phase === 'grading' ? 'Scoring' : 'Submit answer'}
-            </button>
-          )}
-        </div>
+        {phase === 'reviewed' ? (
+          <GradeButtons
+            previews={previews}
+            suggested={suggested}
+            onPick={chooseGrade}
+            disabled={phase !== 'reviewed'}
+          />
+        ) : null}
+
+        {phase === 'answering' || phase === 'grading' ? (
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              {kind === 'single' ? 'Tap an answer' : 'Answer, then submit'}
+            </span>
+            {kind === 'single' ? null : (
+              <button
+                type="button"
+                onClick={() => submit()}
+                disabled={phase === 'grading'}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98] disabled:opacity-60"
+              >
+                {phase === 'grading' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {phase === 'grading' ? 'Scoring' : 'Submit answer'}
+              </button>
+            )}
+          </div>
+        ) : null}
       </main>
     </div>
   );

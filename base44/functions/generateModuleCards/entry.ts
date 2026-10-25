@@ -1,8 +1,24 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { CARD_FORMAT_RULES, CARD_OUTPUT_SCHEMA, normalizeCards } from '../../shared/cardShape.ts';
 
-const MIN_CARDS = 8;
-const MAX_CARDS = 14;
+const MIN_CARDS = 10;
+const MAX_CARDS = 15;
+
+const line = (label, items) =>
+  items && items.length ? `${label}: ${items.map((i) => `• ${i}`).join('  ')}` : `${label}: none listed`;
+
+function inventory(extraction) {
+  const ex = extraction || {};
+  return [
+    line('KEY FACTS', ex.key_facts),
+    line('NUMBERS WITH UNITS', ex.numbers),
+    line('RULES', ex.rules),
+    line('FORMULAS', ex.formulas),
+    line('PROCEDURES', ex.procedures),
+    line('SYMPTOM → CAUSE', ex.symptom_causes),
+    line('ONE PATTERN TO REMEMBER', ex.key_patterns),
+  ].join('\n');
+}
 
 export default async function (req) {
   try {
@@ -29,16 +45,22 @@ COURSE: ${module.course_name || ''}
 MODULE: ${module.title}
 WHAT IT TEACHES: ${module.summary || ''}
 
-SOURCE MATERIAL (verbatim excerpt of the course document — the only material these cards may draw on):
+DRILLING INVENTORY pulled from this module — every entry here is examinable and should end up covered by a card:
+${inventory(module.extraction)}
+
+SOURCE MATERIAL (verbatim excerpt of the course document — the ONLY material these cards may draw on):
 """
 ${module.source_text}
 """
 
-Write between ${MIN_CARDS} and ${MAX_CARDS} cards. Cover the module's concepts, principles, rules, numbers, procedures and patterns, not trivia. Work the material hard: hit the definitions, the numeric limits, the order of steps, the things people get wrong, and the reason a rule exists.
+METHOD — work concept by concept, not card by card:
+1. Pick the ${MIN_CARDS <= 10 ? 4 : 5} to 5 most important concepts in the inventory. A concept is one rule, one figure with its unit, one formula, one procedure, one symptom-to-cause pattern, or one "pattern to remember".
+2. For EACH concept write 2-3 cards of DIFFERENT types, so the same idea has to be recalled in more than one way. A concept built on a number should get a multiple_choice and a cloze. A concept built on a procedure or a symptom-to-cause pattern should get a free_response and an essay.
+3. Then add at least 2 connecting cards that tie this module's material to another part of the same course subject — a process further downstream or upstream, or a code requirement meeting field practice.
 
-You MUST include all five card types, roughly: 3 multiple_choice, 2 free_response, 2 cloze, 2 essay, 2 connecting. Make at least one of the "connecting" cards variant "multi_select" and the rest "free_response" or "cloze". Set "variant" to "standard" for every type other than connecting.
+Write between ${MIN_CARDS} and ${MAX_CARDS} cards in total. Set "variant" to "standard" for every type other than connecting; for the connecting cards use "multi_select" for one and "free_response" or "cloze" for the others.
 
-A "connecting" card must link this module's material to something concrete in the same course subject: another module's process, a system further downstream or upstream, or a code requirement interacting with field practice. It must be answerable by reasoning from the material, never by guesswork.
+Where the material contains a "pattern to remember" or a symptom-to-cause pairing, make sure at least one card asks the learner to state it or to diagnose from the symptom.
 
 ${CARD_FORMAT_RULES}`,
       response_json_schema: CARD_OUTPUT_SCHEMA,
@@ -51,7 +73,8 @@ ${CARD_FORMAT_RULES}`,
       module_id: module.id,
       module_title: module.title,
       source_type: 'uploaded_pdf',
-      source_text: module.summary || '',
+      source_text: (module.source_text || '').slice(0, 600),
+      scope: 'module',
       verification_status: 'unverified',
     });
 
@@ -73,11 +96,10 @@ ${CARD_FORMAT_RULES}`,
     });
 
     if (module.block_id) {
-      const blockTotal = await base44.entities.Card.count({ block_id: module.block_id });
-      const supplementals = await base44.entities.Card.count({
-        block_id: module.block_id,
-        source_type: 'supplemental',
-      });
+      const [blockTotal, supplementals] = await Promise.all([
+        base44.entities.Card.count({ block_id: module.block_id }),
+        base44.entities.Card.count({ block_id: module.block_id, source_type: 'supplemental' }),
+      ]);
       await base44.entities.Block.update(module.block_id, {
         card_count: blockTotal,
         supplemental_count: supplementals,

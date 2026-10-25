@@ -17,6 +17,29 @@
     "module_title": {
       "type": "string"
     },
+    "concept": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "module",
+        "cross_module"
+      ],
+      "default": "module"
+    },
+    "linked_module_titles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "linked_module_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "type": {
       "type": "string",
       "enum": [

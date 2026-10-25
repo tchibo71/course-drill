@@ -7,7 +7,10 @@ import { cn } from '@/lib/utils';
 export default function ModuleRow({ module, stats, onGenerate, onSupplemental, busy, className }) {
   const cardCount = stats?.cards ?? module.card_count ?? 0;
   const supplemental = stats?.supplemental ?? module.supplemental_count ?? 0;
+  const connecting = stats?.connecting ?? module.connecting_count ?? 0;
   const mastery = stats?.mastery ?? 0;
+  const accuracy = stats?.accuracy ?? 0;
+  const gaps = stats?.gaps ?? module.identified_gaps ?? [];
   const ready = module.generation_status === 'ready';
 
   return (
@@ -19,6 +22,7 @@ export default function ModuleRow({ module, stats, onGenerate, onSupplemental, b
               {module.generation_status || 'pending'}
             </Tag>
             {supplemental > 0 ? <Tag tone="supplemental">{supplemental} supplemental</Tag> : null}
+            {connecting > 0 ? <Tag tone="primary">{connecting} cross-module</Tag> : null}
           </div>
           <h3 className="mt-2.5 font-display text-sm font-semibold leading-snug tracking-tight">{module.title}</h3>
           {module.summary ? (
@@ -31,9 +35,23 @@ export default function ModuleRow({ module, stats, onGenerate, onSupplemental, b
       {cardCount > 0 ? (
         <div className="mt-3.5">
           <MasteryBar value={mastery} height="h-1" />
-          <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            {mastery}% mastery
-          </p>
+          <div className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span>{mastery}% mastery</span>
+            <span>{accuracy}% accuracy</span>
+          </div>
+        </div>
+      ) : null}
+
+      {gaps.length > 0 ? (
+        <div className="mt-3 rounded-2xl border border-violet-300/20 bg-violet-300/[0.05] px-3 py-2.5">
+          <p className="eyebrow text-violet-300/80">Gaps flagged</p>
+          <ul className="mt-1.5 space-y-1">
+            {gaps.slice(0, 3).map((gap) => (
+              <li key={gap} className="text-[11px] leading-relaxed text-muted-foreground">
+                · {gap}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
@@ -68,7 +86,7 @@ export default function ModuleRow({ module, stats, onGenerate, onSupplemental, b
           className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-violet-300/40 hover:text-violet-300 disabled:opacity-50"
         >
           <Sparkles className="h-3 w-3" strokeWidth={2.1} />
-          Add supplemental
+          {gaps.length ? 'Fill gaps' : 'Add supplemental'}
         </button>
       </div>
     </div>

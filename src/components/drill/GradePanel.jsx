@@ -12,6 +12,7 @@ const RUBRIC = [
 export default function GradePanel({ result, card }) {
   if (!result) return null;
   const good = result.correct;
+  const modelAnswer = result.model_answer || card?.answer || '';
 
   return (
     <div
@@ -71,20 +72,18 @@ export default function GradePanel({ result, card }) {
         </div>
       ) : null}
 
-      {result.model_answer ? (
-        <details className="mt-3.5 border-t border-border/70 pt-3.5">
-          <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            Model answer
-          </summary>
-          <p className="mt-2 text-sm leading-relaxed text-foreground/85">{result.model_answer}</p>
-        </details>
-      ) : card?.explanation ? (
-        <details className="mt-3.5 border-t border-border/70 pt-3.5">
-          <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            Why
-          </summary>
-          <p className="mt-2 text-sm leading-relaxed text-foreground/85">{card.explanation}</p>
-        </details>
+      {modelAnswer ? (
+        <div className="mt-3.5 border-t border-border/70 pt-3.5">
+          <p className="eyebrow">Model answer</p>
+          <p className="mt-2 text-sm leading-relaxed text-foreground/85">{modelAnswer}</p>
+        </div>
+      ) : null}
+
+      {card?.explanation && card.explanation !== modelAnswer ? (
+        <div className="mt-3 border-t border-border/70 pt-3">
+          <p className="eyebrow">Why</p>
+          <p className="mt-2 text-sm leading-relaxed text-foreground/75">{card.explanation}</p>
+        </div>
       ) : null}
     </div>
   );

@@ -122,14 +122,31 @@ export default function Upload() {
 
   async function supplement(module) {
     setBusyId(module.id);
-    setMessage(`Sourcing supplemental cards for ${module.title}…`);
+    setMessage(`Finding gaps in ${module.title} and sourcing cards…`);
     try {
-      await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
+      const res = await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
       const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
       setModules(modulePage?.items || []);
-      setMessage('');
+      const created = res?.data?.created ?? 0;
+      setMessage(created ? `${created} cited supplemental cards added.` : res?.data?.message || '');
     } catch (e) {
       setMessage('Could not source supplemental cards for that module.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function buildConnecting() {
+    setBusyId('connecting');
+    setMessage('Writing connecting cards across modules…');
+    try {
+      const res = await base44.functions.invoke('addConnectingCards', { block_id: blockId });
+      const modulePage = await base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 });
+      setModules(modulePage?.items || []);
+      const created = res?.data?.created ?? 0;
+      setMessage(created ? `${created} connecting cards added across modules.` : '');
+    } catch (e) {
+      setMessage('Connecting cards need at least two modules with cards built.');
     } finally {
       setBusyId('');
     }
@@ -273,6 +290,14 @@ export default function Upload() {
                 >
                   Drill what exists
                 </Link>
+                <button
+                  type="button"
+                  onClick={buildConnecting}
+                  disabled={Boolean(busyId) || modules.filter((m) => m.card_count > 0).length < 2}
+                  className="rounded-full border border-lime-300/30 bg-lime-300/10 px-4 py-2.5 text-xs font-semibold text-lime-300 transition-colors hover:bg-lime-300/15 disabled:opacity-40"
+                >
+                  Add connecting cards
+                </button>
                 <button
                   type="button"
                   onClick={buildAll}

@@ -23,6 +23,18 @@
     "user_answer": {
       "type": "string"
     },
+    "grade": {
+      "type": "string",
+      "enum": [
+        "again",
+        "hard",
+        "good",
+        "easy"
+      ]
+    },
+    "interval_days": {
+      "type": "number"
+    },
     "correct": {
       "type": "boolean",
       "default": false

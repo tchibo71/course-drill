@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, Play, RefreshCw, Wand2 } from 'lucide-react';
+import { AlertTriangle, Link2, Play, RefreshCw, Wand2 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import PageHeader from '@/components/PageHeader';
 import LoadingBlock from '@/components/LoadingBlock';
@@ -19,21 +19,25 @@ export default function BlockDetail() {
   const [modules, setModules] = useState([]);
   const [cards, setCards] = useState([]);
   const [progress, setProgress] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [partnerCourse, setPartnerCourse] = useState('');
   const [busyId, setBusyId] = useState('');
   const [status, setStatus] = useState('');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
 
   async function load() {
-    const [b, modulePage, cardPage, progressPage] = await Promise.all([
+    const [b, modulePage, cardPage, progressPage, coursePage] = await Promise.all([
       base44.entities.Block.get(blockId),
       base44.entities.Module.filter({ block_id: blockId }, { sort: 'position', limit: 60 }),
       base44.entities.Card.filter({ block_id: blockId, active: true }, { limit: 300 }),
       base44.entities.CardProgress.filter({ block_id: blockId }, { limit: 500 }),
+      base44.entities.Course.list({ sort: 'position', limit: 60 }),
     ]);
     setBlock(b);
     setModules(modulePage?.items || []);
     setCards(cardPage?.items || []);
     setProgress(progressPage?.items || []);
+    setCourses(coursePage?.items || []);
     setLoading(false);
   }
 
@@ -52,30 +56,49 @@ export default function BlockDetail() {
   const moduleStats = useMemo(() => {
     const stats = {};
     modules.forEach((m) => {
-      stats[m.id] = { cards: 0, supplemental: 0, mastered: 0 };
+      stats[m.id] = {
+        cards: 0,
+        supplemental: 0,
+        connecting: 0,
+        mastered: 0,
+        tracked: 0,
+        accuracyTotal: 0,
+        mastery: 0,
+        accuracy: 0,
+        gaps: m.identified_gaps || [],
+      };
     });
-    cards.forEach((c) => {
-      const s = stats[c.module_id];
+    cards.forEach((card) => {
+      const s = stats[card.module_id];
       if (!s) return;
       s.cards += 1;
-      if (c.source_type === 'supplemental') s.supplemental += 1;
-      if ((progressByCard[c.id]?.streak || 0) >= SRS.MASTERY_STREAK) s.mastered += 1;
+      if (card.source_type === 'supplemental') s.supplemental += 1;
+      if (card.scope === 'cross_module') s.connecting += 1;
+      const p = progressByCard[card.id];
+      if (p) {
+        s.tracked += 1;
+        s.accuracyTotal += Number(p.accuracy) || 0;
+        if ((p.streak || 0) >= SRS.MASTERY_STREAK) s.mastered += 1;
+      }
     });
-    Object.keys(stats).forEach((id) => {
-      const s = stats[id];
+    Object.values(stats).forEach((s) => {
       s.mastery = s.cards ? Math.round((s.mastered / s.cards) * 100) : 0;
+      s.accuracy = s.tracked ? Math.round(s.accuracyTotal / s.tracked) : 0;
     });
     return stats;
   }, [modules, cards, progressByCard]);
 
   const totals = useMemo(() => {
-    const mastered = cards.filter((c) => (progressByCard[c.id]?.streak || 0) >= SRS.MASTERY_STREAK).length;
-    const flagged = cards.filter((c) => c.verification_status === 'flagged').length;
-    const supplemental = cards.filter((c) => c.source_type === 'supplemental').length;
+    const tracked = cards.filter((c) => progressByCard[c.id]);
+    const mastered = tracked.filter((c) => (progressByCard[c.id].streak || 0) >= SRS.MASTERY_STREAK).length;
+    const accuracyTotal = tracked.reduce((sum, c) => sum + (Number(progressByCard[c.id].accuracy) || 0), 0);
     return {
       mastered,
-      flagged,
-      supplemental,
+      tracked: tracked.length,
+      accuracy: tracked.length ? Math.round(accuracyTotal / tracked.length) : 0,
+      flagged: cards.filter((c) => c.verification_status === 'flagged').length,
+      supplemental: cards.filter((c) => c.source_type === 'supplemental').length,
+      connecting: cards.filter((c) => c.scope === 'cross_module').length,
       mastery: cards.length ? Math.round((mastered / cards.length) * 100) : 0,
     };
   }, [cards, progressByCard]);
@@ -83,15 +106,10 @@ export default function BlockDetail() {
   async function generate(module) {
     setBusyId(module.id);
     setStatus(`Building cards for ${module.title}…`);
-    try {
-      await base44.functions.invoke('generateModuleCards', { module_id: module.id });
-      await load();
-      setStatus('');
-    } catch (e) {
-      setStatus('Card generation failed for that module. Try again.');
-    } finally {
-      setBusyId('');
-    }
+    await base44.functions.invoke('generateModuleCards', { module_id: module.id });
+    await load();
+    setStatus('');
+    setBusyId('');
   }
 
   async function generateAll() {
@@ -116,13 +134,39 @@ export default function BlockDetail() {
 
   async function supplemental(module) {
     setBusyId(module.id);
-    setStatus(`Sourcing supplemental cards for ${module.title}…`);
+    setStatus(`Finding gaps in ${module.title} and sourcing cards…`);
     try {
-      await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
+      const res = await base44.functions.invoke('addSupplementalCards', { module_id: module.id });
       await load();
-      setStatus('');
+      const created = res?.data?.created ?? 0;
+      const gaps = res?.data?.gaps?.length ?? 0;
+      setStatus(
+        created
+          ? `${created} supplemental cards added from cited sources · ${gaps} gaps identified.`
+          : res?.data?.message || 'No supplemental card could be tied to a real source, so none were added.'
+      );
     } catch (e) {
       setStatus('Could not source supplemental cards for that module.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function addConnecting() {
+    setBusyId('connecting');
+    setStatus(partnerCourse ? 'Writing cross-course connecting cards…' : 'Writing cross-module connecting cards…');
+    try {
+      const res = await base44.functions.invoke('addConnectingCards', {
+        block_id: blockId,
+        partner_course_id: partnerCourse,
+      });
+      await load();
+      const created = res?.data?.created ?? 0;
+      setStatus(created ? `${created} connecting cards added across modules.` : 'No connecting card could be built.');
+    } catch (e) {
+      setStatus(
+        e?.response?.data?.error || 'No connecting card could be tied to two real modules. Build more modules first.'
+      );
     } finally {
       setBusyId('');
     }
@@ -137,9 +181,7 @@ export default function BlockDetail() {
       const flagged = res?.data?.flagged ?? 0;
       const checked = res?.data?.checked ?? 0;
       setStatus(
-        checked
-          ? `${checked} cards checked · ${flagged} flagged as unsupported.`
-          : 'Nothing to check yet.'
+        checked ? `${checked} cards checked · ${flagged} flagged as unsupported.` : 'Nothing to check yet.'
       );
     } catch (e) {
       setStatus('Verification did not finish.');
@@ -166,6 +208,8 @@ export default function BlockDetail() {
 
   const visible = flaggedOnly ? cards.filter((c) => c.verification_status === 'flagged') : cards;
   const pendingCount = modules.filter((m) => !(moduleStats[m.id]?.cards > 0)).length;
+  const builtModules = modules.filter((m) => moduleStats[m.id]?.cards > 0).length;
+  const otherCourses = courses.filter((c) => c.id !== block.course_id);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 pb-28 pt-6 lg:px-8 lg:pb-16 lg:pt-10">
@@ -196,17 +240,16 @@ export default function BlockDetail() {
                 <Wand2 className="h-4 w-4" strokeWidth={2.1} />
                 Build {pendingCount} modules
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={verify}
-                disabled={Boolean(busyId)}
-                className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${busyId === 'verify' ? 'animate-spin' : ''}`} strokeWidth={2.1} />
-                Self-check cards
-              </button>
-            )}
+            ) : null}
+            <button
+              type="button"
+              onClick={verify}
+              disabled={Boolean(busyId)}
+              className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${busyId === 'verify' ? 'animate-spin' : ''}`} strokeWidth={2.1} />
+              Self-check cards
+            </button>
           </>
         }
       />
@@ -223,12 +266,54 @@ export default function BlockDetail() {
             <p className="eyebrow">Block mastery</p>
             <p className="mt-2 font-mono text-3xl leading-none tabular-nums">{totals.mastery}%</p>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              {totals.mastered} of {cards.length} cards · {totals.supplemental} supplemental
+              {totals.mastered} of {cards.length} cards mastered · {totals.accuracy}% accuracy on {totals.tracked}{' '}
+              reviewed
             </p>
           </div>
           <GradeBadge value={totals.mastery} size="lg" />
         </div>
         <MasteryBar value={totals.mastery} height="h-2" className="mt-5" />
+        <div className="mt-3.5 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span>
+            mastery <span className="text-foreground">{totals.mastery}%</span>
+          </span>
+          <span>
+            accuracy <span className="text-foreground">{totals.accuracy}%</span>
+          </span>
+          <span>{totals.supplemental} supplemental</span>
+          <span>{totals.connecting} cross-module</span>
+        </div>
+      </section>
+
+      <section className="surface mt-3 p-4">
+        <p className="eyebrow">Connecting the dots</p>
+        <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+          Link two different modules so recall has to cross systems — or pick another course to link this block across
+          subjects, such as soil properties to septic design.
+        </p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <select
+            value={partnerCourse}
+            onChange={(e) => setPartnerCourse(e.target.value)}
+            className="w-full rounded-2xl border border-border bg-secondary/50 px-4 py-3 text-sm text-foreground focus:border-primary/60 focus:outline-none sm:max-w-xs"
+          >
+            <option value="">Link modules inside this block</option>
+            {otherCourses.map((course) => (
+              <option key={course.id} value={course.id}>
+                Link across to: {course.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={addConnecting}
+            disabled={Boolean(busyId) || builtModules < 2}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-lime-300/30 bg-lime-300/10 px-5 py-3 text-sm font-semibold text-lime-300 transition-colors hover:bg-lime-300/15 disabled:opacity-40"
+          >
+            <Link2 className="h-4 w-4" strokeWidth={2.1} />
+            {builtModules < 2 ? 'Needs two built modules' : 'Build connecting cards'}
+          </button>
+        </div>
       </section>
 
       <section className="mt-8">
@@ -276,7 +361,7 @@ export default function BlockDetail() {
             description={
               flaggedOnly
                 ? 'Every card in this block is supported by the source document.'
-                : 'Build cards for the modules above — all five card types are generated together.'
+                : 'Build cards for the modules above — every card type is generated together.'
             }
           />
         ) : (

@@ -28,6 +28,10 @@
       "type": "number",
       "default": 0
     },
+    "ease": {
+      "type": "number",
+      "default": 2.5
+    },
     "interval_days": {
       "type": "number",
       "default": 0
@@ -37,6 +41,15 @@
     },
     "last_reviewed": {
       "type": "string"
+    },
+    "last_grade": {
+      "type": "string",
+      "enum": [
+        "again",
+        "hard",
+        "good",
+        "easy"
+      ]
     },
     "last_result": {
       "type": "string",
