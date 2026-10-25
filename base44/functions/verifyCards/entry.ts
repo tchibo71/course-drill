@@ -22,6 +22,9 @@ const CHECK_SCHEMA = {
 const MAX_CARDS_PER_MODULE = 15;
 const MAX_MODULES_PER_RUN = 3;
 
+// filter/list calls that pass an options object return a page, not an array.
+const asItems = (result) => (Array.isArray(result) ? result : result?.items || []);
+
 export default async function (req) {
   try {
     const base44 = createClientFromRequest(req);
@@ -34,18 +37,20 @@ export default async function (req) {
 
     let cards = [];
     if (moduleId) {
-      cards = await base44.entities.Card.filter({ module_id: moduleId, active: true }, { limit: 60 });
+      cards = asItems(await base44.entities.Card.filter({ module_id: moduleId, active: true }, { limit: 60 }));
     } else if (blockId) {
-      cards = await base44.entities.Card.filter({ block_id: blockId, active: true }, { limit: 120 });
+      cards = asItems(await base44.entities.Card.filter({ block_id: blockId, active: true }, { limit: 120 }));
     } else {
-      const blocks = await base44.entities.Block.list({ sort: 'last_verified', limit: 2 });
-      const ids = (Array.isArray(blocks) ? blocks : []).map((b) => b.id);
+      const blocks = asItems(await base44.entities.Block.list({ sort: 'last_verified', limit: 2 }));
+      const ids = blocks.map((b) => b.id);
       if (!ids.length) return Response.json({ checked: 0, flagged: 0, blocks: [] });
-      cards = await base44.entities.Card.filter({ block_id: { $in: ids }, active: true }, { limit: 240 });
+      cards = asItems(
+        await base44.entities.Card.filter({ block_id: { $in: ids }, active: true }, { limit: 240 })
+      );
     }
 
     // Supplemental cards are grounded in their cited external source, not the upload.
-    const checkable = (Array.isArray(cards) ? cards : []).filter((c) => c.source_type !== 'supplemental');
+    const checkable = cards.filter((c) => c.source_type !== 'supplemental');
     if (!checkable.length) {
       return Response.json({ checked: 0, flagged: 0, blocks: [], message: 'Nothing to verify.' });
     }
@@ -59,9 +64,9 @@ export default async function (req) {
 
     const moduleIds = Array.from(byModule.keys()).slice(0, MAX_MODULES_PER_RUN);
     const modules = moduleIds.length
-      ? await base44.entities.Module.filter({ id: { $in: moduleIds } }, { limit: MAX_MODULES_PER_RUN })
+      ? asItems(await base44.entities.Module.filter({ id: { $in: moduleIds } }, { limit: MAX_MODULES_PER_RUN }))
       : [];
-    const moduleMap = new Map((Array.isArray(modules) ? modules : []).map((m) => [m.id, m]));
+    const moduleMap = new Map(modules.map((m) => [m.id, m]));
 
     const updates = [];
     const touchedBlocks = new Set();

@@ -97,7 +97,7 @@ export function normalizeCards(rawCards, ctx) {
     if (type === "connecting" && !["free_response", "cloze", "multi_select"].includes(variant)) {
       variant = "free_response";
     }
-    if (type !== "connecting" && variant === "multi_select") variant = "standard";
+    if (type !== "connecting" && type !== "multiple_choice") variant = "standard";
 
     seen.add(key);
     out.push({
