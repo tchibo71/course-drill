@@ -8,10 +8,12 @@ import GradePanel from '@/components/drill/GradePanel';
 import GradeButtons from '@/components/drill/GradeButtons';
 import EmptyState from '@/components/EmptyState';
 import LoadingBlock from '@/components/LoadingBlock';
+import useDrillKeys from '@/hooks/useDrillKeys';
+import { loadSettings } from '@/hooks/useSettings';
 import { applyReview, isDue, previewIntervals, suggestGrade, SRS } from '@/lib/srs';
 import { blankCount, cardKind, gradeObjective, isWrittenCard } from '@/lib/answerCheck';
 
-const SESSION_CAP = 40;
+const FALLBACK_SESSION = 20;
 
 export default function Drill() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -24,6 +26,7 @@ export default function Drill() {
   const [queue, setQueue] = useState([]);
   const [progressMap, setProgressMap] = useState({});
   const [scopeLabel, setScopeLabel] = useState('All courses');
+  const [supplementalOff, setSupplementalOff] = useState(false);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState('answering');
   const [selected, setSelected] = useState([]);
@@ -42,7 +45,7 @@ export default function Drill() {
       else if (blockId) scope.block_id = blockId;
       else if (courseId) scope.course_id = courseId;
 
-      const [cardPage, progPage, named] = await Promise.all([
+      const [cardPage, progPage, named, prefs] = await Promise.all([
         base44.entities.Card.filter({ ...scope, active: true }, { limit: 300 }),
         base44.entities.CardProgress.filter(scope, { limit: 500 }),
         moduleId
@@ -52,6 +55,7 @@ export default function Drill() {
             : courseId
               ? base44.entities.Course.get(courseId).catch(() => null)
               : Promise.resolve(null),
+        loadSettings(),
       ]);
 
       const map = {};
@@ -59,17 +63,21 @@ export default function Drill() {
         map[p.card_id] = p;
       });
 
+      const allowSupplemental = prefs?.settings?.supplemental_enabled !== false;
+      const sessionSize = prefs?.settings?.session_size || FALLBACK_SESSION;
+
+      const allCards = (cardPage?.items || []).filter((c) => c.verification_status !== 'flagged');
+      const scoped = allowSupplemental ? allCards : allCards.filter((c) => c.source_type !== 'supplemental');
+
       const fresh = [];
       const dueNow = [];
       const later = [];
-      (cardPage?.items || [])
-        .filter((c) => c.verification_status !== 'flagged')
-        .forEach((c) => {
-          const p = map[c.id];
-          if (!p) fresh.push(c);
-          else if (mode === 'cram' || isDue(p)) dueNow.push(c);
-          else later.push(c);
-        });
+      scoped.forEach((c) => {
+        const p = map[c.id];
+        if (!p) fresh.push(c);
+        else if (mode === 'cram' || isDue(p)) dueNow.push(c);
+        else later.push(c);
+      });
 
       dueNow.sort((a, b) => {
         const ad = map[a.id]?.due_date ? new Date(map[a.id].due_date).getTime() : 0;
@@ -80,8 +88,9 @@ export default function Drill() {
       const ordered = mode === 'cram' ? [...dueNow, ...fresh, ...later] : [...dueNow, ...fresh];
 
       setProgressMap(map);
-      setQueue(ordered.slice(0, SESSION_CAP));
+      setQueue(ordered.slice(0, sessionSize));
       setScopeLabel(named?.title || named?.name || 'All courses');
+      setSupplementalOff(!allowSupplemental && allCards.length > scoped.length);
       setLoading(false);
     })();
   }, [courseId, blockId, moduleId, mode]);
@@ -199,6 +208,30 @@ export default function Drill() {
     [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, blockId, courseId]
   );
 
+  const pickChoice = useCallback(
+    (choice) => {
+      if (!card) return;
+      if (kind === 'multi_select') {
+        setSelected((prev) => (prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]));
+      } else {
+        setSelected([choice]);
+        submit({ selected: [choice] });
+      }
+    },
+    [card, kind, submit]
+  );
+
+  useDrillKeys({
+    phase,
+    choiceCount: card?.choices?.length || 0,
+    onGrade: chooseGrade,
+    onPick: (choiceIndex) => {
+      const choice = card?.choices?.[choiceIndex];
+      if (choice) pickChoice(choice);
+    },
+    onSubmit: () => submit(),
+  });
+
   if (loading) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-10">
@@ -213,11 +246,11 @@ export default function Drill() {
         <EmptyState
           icon={ArrowRight}
           title={mode === 'cram' ? 'No cards in this scope' : 'Nothing due right now'}
-          description={
+          description={`${
             mode === 'cram'
               ? 'Build cards from a course document and they will show up here.'
               : 'Every card in this scope is scheduled for later. Switch to cram to drill anyway — nothing is ever locked.'
-          }
+          }${supplementalOff ? ' Supplemental cards are switched off in settings.' : ''}`}
           action={
             <div className="flex flex-wrap justify-center gap-2.5">
               <Link
@@ -251,6 +284,7 @@ export default function Drill() {
 
   const pct = Math.round((index / queue.length) * 100);
   const revealed = phase === 'reviewed' || phase === 'saving';
+  const choiceCount = card.choices?.length || 0;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -280,14 +314,7 @@ export default function Drill() {
         <DrillCard
           card={card}
           selected={selected}
-          onPick={(choice) => {
-            if (kind === 'multi_select') {
-              setSelected((prev) => (prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]));
-            } else {
-              setSelected([choice]);
-              submit({ selected: [choice] });
-            }
-          }}
+          onPick={pickChoice}
           blanks={blanks}
           onBlanks={setBlanks}
           text={text}
@@ -308,10 +335,19 @@ export default function Drill() {
           />
         ) : null}
 
+        {phase === 'reviewed' ? (
+          <p className="mt-2 hidden font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:block">
+            Press 1–4 to grade
+          </p>
+        ) : null}
+
         {phase === 'answering' || phase === 'grading' ? (
           <div className="mt-5 flex items-center justify-between gap-3">
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
               {kind === 'single' ? 'Tap an answer' : 'Answer, then submit'}
+              {choiceCount && kind !== 'written' ? (
+                <span className="hidden sm:inline"> · or press 1–{choiceCount}</span>
+              ) : null}
             </span>
             {kind === 'single' ? null : (
               <button

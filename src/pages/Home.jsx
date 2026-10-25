@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { AlarmClock, Flame, Play, Plus, UploadCloud } from 'lucide-react';
+import BlockRow from '@/components/BlockRow';
 import CourseCard from '@/components/CourseCard';
 import GradeBadge from '@/components/GradeBadge';
 import MasteryBar from '@/components/MasteryBar';
@@ -10,7 +11,7 @@ import { gradeFor } from '@/lib/grade';
 import useLibrary from '@/hooks/useLibrary';
 
 export default function Home() {
-  const { courses, perCourse, stats, loading } = useLibrary();
+  const { courses, blocks, perCourse, stats, loading } = useLibrary({ withBlocks: true });
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   const grade = gradeFor(stats.mastery);
 
@@ -137,6 +138,24 @@ export default function Home() {
               <Plus className="h-4 w-4" strokeWidth={2.2} />
               Upload a block PDF to build cards
             </Link>
+          </section>
+
+          <section className="mt-8">
+            <div className="flex items-end justify-between">
+              <h2 className="font-display text-lg font-semibold tracking-tight">Blocks</h2>
+              <span className="eyebrow">{blocks.length} decks</span>
+            </div>
+            {blocks.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Nothing parsed yet. Upload a block document and it lands here ready to drill.
+              </p>
+            ) : (
+              <div className="mt-3.5 flex flex-col gap-2.5">
+                {blocks.map((block) => (
+                  <BlockRow key={block.id} block={block} />
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}

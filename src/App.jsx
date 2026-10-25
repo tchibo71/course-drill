@@ -14,6 +14,7 @@ import BlockDetail from '@/pages/BlockDetail';
 import Drill from '@/pages/Drill';
 import Upload from '@/pages/Upload';
 import Progress from '@/pages/Progress';
+import Settings from '@/pages/Settings';
 import Login from '@/pages/Login';
 import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
@@ -61,6 +62,7 @@ const AuthenticatedApp = () => {
           <Route path="/block/:blockId" element={<BlockDetail />} />
           <Route path="/progress" element={<Progress />} />
           <Route path="/upload" element={<Upload />} />
+          <Route path="/settings" element={<Settings />} />
         </Route>
       </Route>
       <Route path="*" element={<PageNotFound />} />

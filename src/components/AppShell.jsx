@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link } from 'react-router-dom';
-import { Library, BarChart3, UploadCloud, Play } from 'lucide-react';
+import { Library, BarChart3, UploadCloud, Play, Settings as SettingsIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import GradeBadge from '@/components/GradeBadge';
 import useLibrary from '@/hooks/useLibrary';
@@ -9,6 +9,8 @@ const NAV = [
   { to: '/progress', label: 'Progress', icon: BarChart3 },
   { to: '/upload', label: 'Material', icon: UploadCloud },
 ];
+
+const SETTINGS_ITEM = { to: '/settings', label: 'Settings', icon: SettingsIcon };
 
 function Wordmark() {
   return (
@@ -29,7 +31,7 @@ export default function AppShell() {
       <aside className="sticky top-0 z-30 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-sidebar px-5 py-6 lg:flex">
         <Wordmark />
         <nav className="mt-9 flex flex-col gap-1">
-          {NAV.map((item) => (
+          {[...NAV, SETTINGS_ITEM].map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -71,7 +73,21 @@ export default function AppShell() {
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/85 px-4 py-3.5 backdrop-blur-xl lg:hidden">
         <Wordmark />
-        <GradeBadge value={stats.mastery} size="sm" />
+        <div className="flex items-center gap-2">
+          <NavLink
+            to="/settings"
+            aria-label="Settings"
+            className={({ isActive }) =>
+              cn(
+                'grid h-8 w-8 place-items-center rounded-full border border-border transition-colors',
+                isActive ? 'text-primary' : 'text-muted-foreground'
+              )
+            }
+          >
+            <SettingsIcon className="h-4 w-4" strokeWidth={2.1} />
+          </NavLink>
+          <GradeBadge value={stats.mastery} size="sm" />
+        </div>
       </header>
 
       <main className="min-w-0 flex-1">
