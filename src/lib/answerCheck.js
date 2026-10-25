@@ -25,6 +25,74 @@ export function blankAlternatives(card) {
   );
 }
 
+// One word, tolerant of the plural a learner may type: flywheel / flywheels.
+function tokenForms(token) {
+  return new Set([token, token.replace(/ies$/, 'y'), token.replace(/es$/, ''), token.replace(/s$/, '')]);
+}
+
+function tokensMatch(a, b) {
+  const forms = tokenForms(a);
+  for (const form of tokenForms(b)) {
+    if (forms.has(form)) return true;
+  }
+  return false;
+}
+
+// The same words in any order, either one pluralised: 'rotating flywheel' counts as 'rotating flywheels'.
+function sameAnswer(given, expected) {
+  if (!given || !expected) return false;
+  if (given === expected) return true;
+  const left = given.split(' ');
+  const right = expected.split(' ');
+  if (left.length !== right.length) return false;
+  const taken = new Array(right.length).fill(false);
+  const place = (i) => {
+    if (i === left.length) return true;
+    for (let j = 0; j < right.length; j += 1) {
+      if (taken[j] || !tokensMatch(left[i], right[j])) continue;
+      taken[j] = true;
+      if (place(i + 1)) return true;
+      taken[j] = false;
+    }
+    return false;
+  };
+  return place(0);
+}
+
+// Each blank is judged on its own merit, wherever the learner typed it: a term that
+// belongs in blank 3 still counts when it was entered in blank 2.
+function matchBlanks(values, expected) {
+  const owner = new Array(expected.length).fill(-1); // blank -> index of the value filling it
+  const fill = (valueIndex, seen) => {
+    const value = values[valueIndex];
+    for (let slot = 0; slot < expected.length; slot += 1) {
+      const alts = expected[slot];
+      if (seen[slot] || !alts.length || !value || !alts.some((a) => sameAnswer(value, a))) continue;
+      seen[slot] = true;
+      if (owner[slot] === -1 || fill(owner[slot], seen)) {
+        owner[slot] = valueIndex;
+        return true;
+      }
+    }
+    return false;
+  };
+  values.forEach((value, i) => {
+    if (value) fill(i, new Array(expected.length).fill(false));
+  });
+
+  // A blank the card recorded no answer for only needs something written in it.
+  const used = new Set(owner.filter((v) => v !== -1));
+  expected.forEach((alts, slot) => {
+    if (alts.length || owner[slot] !== -1) return;
+    const spare = values.findIndex((value, i) => value && !used.has(i));
+    if (spare >= 0) {
+      used.add(spare);
+      owner[slot] = spare;
+    }
+  });
+  return owner.map((v) => v !== -1);
+}
+
 // 'single' | 'multi_select' | 'cloze' | 'written'
 export function cardKind(card) {
   if (!card) return 'written';
@@ -66,23 +134,24 @@ export function gradeObjective(card, { selected = [], blanks = [] } = {}) {
     };
   }
 
-  const expected = blankAlternatives(card);
+  const alternatives = blankAlternatives(card);
   const count = blankCount(card.prompt);
-  const missed = [];
-  for (let i = 0; i < count; i += 1) {
-    const given = normalizeText(blanks[i]);
-    const alts = expected[i] || [];
-    if (!given || (alts.length && !alts.includes(given))) missed.push(i + 1);
-  }
-  const correct = missed.length === 0;
+  const expected = Array.from({ length: count }, (_, i) => alternatives[i] || []);
+  const filled = matchBlanks(
+    Array.from({ length: count }, (_, i) => normalizeText(blanks[i])),
+    expected
+  );
+  const missing = expected.filter((_, i) => !filled[i]);
+  const right = count - missing.length;
+  const correct = missing.length === 0;
   return {
     correct,
-    score: correct ? 100 : Math.max(0, Math.round(((count - missed.length) / count) * 100)),
+    score: correct ? 100 : Math.max(0, Math.round((right / count) * 100)),
     graded: 'objective',
     feedback: correct
       ? card.explanation || 'Correct.'
-      : `Blank${missed.length > 1 ? 's' : ''} ${missed.join(', ')} off. Expected: ${
-          expected.map((a) => a.join(' / ')).join(' · ') || card.answer || ''
+      : `${right} of ${count} blank${count === 1 ? '' : 's'} right — missing: ${
+          missing.map((a) => a.join(' / ')).join(' · ') || card.answer || ''
         }`,
     model_answer: card.answer || expected.map((a) => a[0]).join(' · '),
   };
