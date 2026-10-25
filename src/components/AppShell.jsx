@@ -2,7 +2,8 @@ import { NavLink, Outlet, Link } from 'react-router-dom';
 import { Library, BarChart3, UploadCloud, Play, Settings as SettingsIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import GradeBadge from '@/components/GradeBadge';
-import useLibrary, { LibraryProvider } from '@/hooks/useLibrary';
+import LibraryProvider from '@/components/LibraryProvider';
+import useLibrary from '@/hooks/useLibrary';
 
 const NAV = [
   { to: '/', label: 'Library', icon: Library, end: true },

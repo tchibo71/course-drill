@@ -7,17 +7,18 @@ const EMPTY_COURSE = { cards: 0, blocks: 0, modules: 0, tracked: 0, mastered: 0,
 const rowsToMap = (rows, field) =>
   new Map((Array.isArray(rows) ? rows : []).map((r) => [r[field], r.count || 0]));
 
-const LibraryContext = createContext(null);
+export const LibraryContext = createContext(null);
 
-// The whole app reads one set of library numbers, fetched once when the shell mounts —
-// so moving between pages never re-runs the same aggregates.
-export function LibraryProvider({ children }) {
+// Fetches the whole library once, plus a refresh handle for pages that change the deck.
+// Mounted through <LibraryProvider> so the shell and every page read the same numbers
+// instead of each running the same aggregates.
+export function useLibraryData() {
   const [data, setData] = useState({ courses: [], blocks: [], perCourse: {}, stats: EMPTY, loading: true });
   const [nonce, setNonce] = useState(0);
   const timer = useRef(null);
 
-  // Pages ask for a refresh after an action that changes the deck; a burst of those
-  // collapses into a single refetch, keeping the app well inside its request limit.
+  // A burst of refresh requests collapses into a single refetch, so building cards for
+  // several modules in a row costs one extra load rather than one per module.
   const refresh = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -133,7 +134,7 @@ export function LibraryProvider({ children }) {
     };
   }, [nonce]);
 
-  return <LibraryContext.Provider value={{ ...data, refresh }}>{children}</LibraryContext.Provider>;
+  return { ...data, refresh };
 }
 
 // Library numbers for the current user: courses, blocks, mastery, and a refresh handle.

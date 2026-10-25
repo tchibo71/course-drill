@@ -26,20 +26,25 @@ export default function Settings() {
   const [libraryLoading, setLibraryLoading] = useState(true);
 
   const loadLibrary = useCallback(async () => {
-    const [coursePage, cardCount, supplementalCount, blockPage] = await Promise.all([
-      base44.entities.Course.list({ sort: 'position', limit: 60 }),
-      base44.entities.Card.count({ active: true }),
-      base44.entities.Card.count({ active: true, source_type: 'supplemental' }),
-      base44.entities.Block.list({ sort: '-last_verified', limit: 200 }),
-    ]);
-    const blocks = blockPage?.items || [];
-    setLibrary({
-      courses: coursePage?.items || [],
-      cardCount,
-      supplementalCount,
-      lastVerified: blocks.find((block) => block.last_verified)?.last_verified || '',
-    });
-    setLibraryLoading(false);
+    try {
+      const [coursePage, cardCount, supplementalCount, blockPage] = await Promise.all([
+        base44.entities.Course.list({ sort: 'position', limit: 60 }),
+        base44.entities.Card.count({ active: true }),
+        base44.entities.Card.count({ active: true, source_type: 'supplemental' }),
+        base44.entities.Block.list({ sort: '-last_verified', limit: 200 }),
+      ]);
+      const blocks = blockPage?.items || [];
+      setLibrary({
+        courses: coursePage?.items || [],
+        cardCount,
+        supplementalCount,
+        lastVerified: blocks.find((block) => block.last_verified)?.last_verified || '',
+      });
+    } catch (error) {
+      // keep whatever was already shown rather than blocking the page
+    } finally {
+      setLibraryLoading(false);
+    }
   }, []);
 
   useEffect(() => {
