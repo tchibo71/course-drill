@@ -1,8 +1,8 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { EXTRACTION_SCHEMA, MAX_LIST_ITEMS, shapeExtraction } from '../../shared/moduleShape.ts';
 
 const MAX_MODULE_SOURCE_CHARS = 3800;
 const MAX_MODULES = 24;
-const MAX_LIST_ITEMS = 10;
 
 const OUTLINE_SCHEMA = {
   type: 'object',
@@ -16,18 +16,7 @@ const OUTLINE_SCHEMA = {
           title: { type: 'string' },
           summary: { type: 'string' },
           source_text: { type: 'string' },
-          extraction: {
-            type: 'object',
-            properties: {
-              key_facts: { type: 'array', items: { type: 'string' } },
-              numbers: { type: 'array', items: { type: 'string' } },
-              rules: { type: 'array', items: { type: 'string' } },
-              formulas: { type: 'array', items: { type: 'string' } },
-              procedures: { type: 'array', items: { type: 'string' } },
-              symptom_causes: { type: 'array', items: { type: 'string' } },
-              key_patterns: { type: 'array', items: { type: 'string' } },
-            },
-          },
+          extraction: EXTRACTION_SCHEMA,
         },
         required: ['title', 'summary', 'source_text'],
       },
@@ -35,12 +24,6 @@ const OUTLINE_SCHEMA = {
   },
   required: ['modules'],
 };
-
-const cleanList = (value) =>
-  (Array.isArray(value) ? value : [])
-    .map((v) => (typeof v === 'string' ? v.trim().slice(0, 400) : ''))
-    .filter(Boolean)
-    .slice(0, MAX_LIST_ITEMS);
 
 export default async function (req) {
   try {
@@ -109,15 +92,7 @@ Subject area: ${course.subject || course.name}. Use the document's own terminolo
           summary: typeof m?.summary === 'string' ? m.summary.trim().slice(0, 900) : '',
           source_text:
             typeof m?.source_text === 'string' ? m.source_text.trim().slice(0, MAX_MODULE_SOURCE_CHARS) : '',
-          extraction: {
-            key_facts: cleanList(ex.key_facts),
-            numbers: cleanList(ex.numbers),
-            rules: cleanList(ex.rules),
-            formulas: cleanList(ex.formulas),
-            procedures: cleanList(ex.procedures),
-            symptom_causes: cleanList(ex.symptom_causes),
-            key_patterns: cleanList(ex.key_patterns),
-          },
+          extraction: shapeExtraction(ex),
         };
       })
       .filter((m) => m.title && m.source_text)

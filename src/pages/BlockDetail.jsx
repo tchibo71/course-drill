@@ -6,6 +6,7 @@ import PageHeader from '@/components/PageHeader';
 import LoadingBlock from '@/components/LoadingBlock';
 import EmptyState from '@/components/EmptyState';
 import ModuleRow from '@/components/ModuleRow';
+import FocusedModulePanel from '@/components/block/FocusedModulePanel';
 import CardRow from '@/components/CardRow';
 import MasteryBar from '@/components/MasteryBar';
 import GradeBadge from '@/components/GradeBadge';
@@ -336,6 +337,7 @@ export default function BlockDetail() {
             />
           ))}
         </div>
+        <FocusedModulePanel blockId={blockId} onAdded={() => load(true)} />
       </section>
 
       <section className="mt-8">
