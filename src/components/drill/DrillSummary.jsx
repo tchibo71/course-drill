@@ -29,8 +29,8 @@ export default function DrillSummary({ stats, scopeLabel, backTo }) {
 
       {stats.reinforced ? (
         <p className="mt-4 rounded-2xl border border-border bg-secondary/50 px-4 py-3 text-sm text-muted-foreground">
-          <span className="font-mono tabular-nums text-primary">{stats.reinforced}</span> cards reached three correct in
-          a row — their next interval jumped significantly.
+          <span className="font-mono tabular-nums text-primary">{stats.reinforced}</span> cards earned three correct in
+          a row and left the rotation — they come back in hours and days now, not every session.
         </p>
       ) : null}
 

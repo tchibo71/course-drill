@@ -1,7 +1,11 @@
-// Spaced repetition: SM-2 style scheduling with an extra interval jump at three correct in a row.
+// Spaced repetition: a card stays in the session rotation, coming back at random spots, until it
+// is answered correctly three times in a row. Only then does it graduate onto hours-then-days
+// spacing (a 4-hour first step, then a day, three days, then ease-driven expansion).
 export const SRS = {
-  MASTERY_STREAK: 3, // consecutive correct answers that define "mastered"
-  JUMP_MULTIPLIER: 2.2, // the substantial interval increase the moment the streak reaches 3
+  MASTERY_STREAK: 3, // consecutive correct answers that take a card out of the session rotation
+  FIRST_STEP_DAYS: 4 / 24, // first gap once it graduates: a same-day consolidation step (4 hours)
+  SECOND_STEP_DAYS: 1, // then a day,
+  THIRD_STEP_DAYS: 3, // then three days — after that the interval expands on the card's ease
   MAX_INTERVAL_DAYS: 365,
   EASE_START: 2.5,
   EASE_MIN: 1.3,
@@ -17,35 +21,43 @@ export const GRADES = [
 
 const clampEase = (value) => Math.min(SRS.EASE_MAX, Math.max(SRS.EASE_MIN, value));
 
-// Pure SM-2 step: previous schedule + grade → next ease, streak and interval.
+// One review step. While a card is short of three correct in a row it stays in the session
+// rotation (interval 0, so it is always due and keeps coming back); the third correct answer
+// graduates it onto hours-then-days spacing.
 export function nextState(prev, grade) {
   const p = prev || {};
   const baseEase = Number.isFinite(p.ease) ? p.ease : SRS.EASE_START;
   const prevInterval = Number(p.interval_days) || 0;
   const prevStreak = Number(p.streak) || 0;
 
+  // Missed: the run of correct answers starts over, so the card rejoins the rotation.
   if (grade === 'again') {
-    return { ease: clampEase(baseEase - 0.2), streak: 0, interval: 1 };
+    return { ease: clampEase(baseEase - 0.2), streak: 0, interval: 0, graduated: false };
   }
 
   const ease = clampEase(baseEase + (grade === 'hard' ? -0.15 : grade === 'easy' ? 0.15 : 0));
   const streak = prevStreak + 1;
 
-  let interval;
-  if (streak === 1) {
-    interval = grade === 'easy' ? 3 : 1;
-  } else if (streak === 2) {
-    interval = grade === 'hard' ? 3 : grade === 'easy' ? 10 : 6;
-  } else {
-    const base = prevInterval > 0 ? prevInterval : 6;
-    let next = base * ease;
-    if (grade === 'hard') next *= 0.6;
-    if (grade === 'easy') next *= 1.25;
-    if (streak === SRS.MASTERY_STREAK) next *= SRS.JUMP_MULTIPLIER;
-    interval = Math.max(1, Math.round(next));
+  if (streak < SRS.MASTERY_STREAK) {
+    return { ease, streak, interval: 0, graduated: false };
   }
 
-  return { ease, streak, interval: Math.min(interval, SRS.MAX_INTERVAL_DAYS) };
+  // Earned it: a short same-day gap first, then a day, three days, then ease-driven expansion.
+  if (streak === SRS.MASTERY_STREAK) {
+    return { ease, streak, interval: grade === 'easy' ? SRS.SECOND_STEP_DAYS : SRS.FIRST_STEP_DAYS, graduated: true };
+  }
+  if (streak === SRS.MASTERY_STREAK + 1) {
+    return { ease, streak, interval: SRS.SECOND_STEP_DAYS, graduated: true };
+  }
+  if (streak === SRS.MASTERY_STREAK + 2) {
+    return { ease, streak, interval: SRS.THIRD_STEP_DAYS, graduated: true };
+  }
+
+  const base = prevInterval > 0 ? prevInterval : SRS.THIRD_STEP_DAYS;
+  let next = base * ease;
+  if (grade === 'hard') next *= 0.7;
+  if (grade === 'easy') next *= 1.25;
+  return { ease, streak, interval: Math.min(Math.max(next, 1), SRS.MAX_INTERVAL_DAYS), graduated: true };
 }
 
 export function applyReview(prev, grade) {
@@ -71,11 +83,13 @@ export function applyReview(prev, grade) {
   };
 }
 
-// Interval each button would schedule, shown on the review buttons.
-export function previewIntervals(prev) {
+// What each button leads to, shown on the review buttons: a card still short of three in a row
+// stays in the session rotation, so it reads "soon" rather than a day count.
+export function previewLabels(prev) {
   const out = {};
   GRADES.forEach((g) => {
-    out[g.value] = nextState(prev, g.value).interval;
+    const next = nextState(prev, g.value);
+    out[g.value] = next.graduated ? formatIntervalShort(next.interval) : 'soon';
   });
   return out;
 }
@@ -110,16 +124,23 @@ export function cardMastery(progress) {
 }
 
 export function formatInterval(days) {
-  if (!days || days <= 0) return 'new';
-  if (days === 1) return '1 day';
-  if (days < 30) return `${days} days`;
+  if (!days || days <= 0) return 'this session';
+  if (days < 1) {
+    const hours = Math.max(1, Math.round(days * 24));
+    return hours === 1 ? '1 hour' : `${hours} hours`;
+  }
+  if (days < 30) {
+    const rounded = Math.max(1, Math.round(days));
+    return rounded === 1 ? '1 day' : `${rounded} days`;
+  }
   const months = Math.round(days / 30);
   return months === 1 ? '1 month' : `${months} months`;
 }
 
 export function formatIntervalShort(days) {
-  if (!days || days <= 0) return '—';
-  if (days < 30) return `${days}d`;
+  if (!days || days <= 0) return 'soon';
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))}h`;
+  if (days < 30) return `${Math.max(1, Math.round(days))}d`;
   const months = Math.round(days / 30);
   return months <= 1 ? '1mo' : `${months}mo`;
 }

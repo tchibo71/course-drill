@@ -10,6 +10,7 @@ import StatTile from '@/components/StatTile';
 import Tag from '@/components/Tag';
 import { accent } from '@/lib/theme';
 import { GRADE_BANDS, masteryPercent } from '@/lib/grade';
+import { formatIntervalShort } from '@/lib/srs';
 import useLibrary from '@/hooks/useLibrary';
 import useMasteryBreakdown from '@/hooks/useMasteryBreakdown';
 
@@ -303,7 +304,7 @@ export default function Progress() {
                   <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                     {TYPE_LABELS[a.card_type] || a.card_type} · {a.grade ? `${a.grade} · ` : ''}score{' '}
                     {Math.round(a.score || 0)}
-                    {a.interval_days ? ` · next in ${a.interval_days}d` : ''}
+                    {a.interval_days ? ` · next ${formatIntervalShort(a.interval_days)}` : ''}
                   </p>
                 </div>
               </div>

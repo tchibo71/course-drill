@@ -1,4 +1,4 @@
-import { GRADES, formatIntervalShort } from '@/lib/srs';
+import { GRADES } from '@/lib/srs';
 import { cn } from '@/lib/utils';
 
 const TONES = {
@@ -30,14 +30,14 @@ export default function GradeButtons({ previews, suggested, onPick, disabled }) 
           >
             <span className="text-[13px] font-semibold">{grade.label}</span>
             <span className="font-mono text-[10px] tabular-nums opacity-70">
-              {formatIntervalShort(previews?.[grade.value])}
+              {previews?.[grade.value] ?? '—'}
             </span>
           </button>
         ))}
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        Suggested: <span className="text-foreground">{suggested}</span>. Three correct in a row multiplies the
-        interval substantially.
+        Suggested: <span className="text-foreground">{suggested}</span>. Miss it and the count starts over — three
+        correct in a row takes a card out of the rotation and onto hours-and-days spacing.
       </p>
     </div>
   );

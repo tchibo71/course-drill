@@ -10,7 +10,7 @@ import EmptyState from '@/components/EmptyState';
 import LoadingBlock from '@/components/LoadingBlock';
 import useDrillKeys from '@/hooks/useDrillKeys';
 import { loadSettings } from '@/hooks/useSettings';
-import { applyReview, isDue, previewIntervals, suggestGrade, SRS } from '@/lib/srs';
+import { applyReview, isDue, previewLabels, suggestGrade, SRS } from '@/lib/srs';
 import { blankCount, cardKind, gradeObjective, isWrittenCard } from '@/lib/answerCheck';
 
 const FALLBACK_SESSION = 20;
@@ -34,7 +34,8 @@ export default function Drill() {
   const [text, setText] = useState('');
   const [outcome, setOutcome] = useState(null);
   const [error, setError] = useState('');
-  const [stats, setStats] = useState({ reviewed: 0, correct: 0, reinforced: 0 });
+  const [stats, setStats] = useState({ reviewed: 0, correct: 0, reinforced: 0, done: 0 });
+  const [sessionTotal, setSessionTotal] = useState(0);
 
   const backTo = blockId ? `/block/${blockId}` : courseId ? `/course/${courseId}` : '/';
 
@@ -87,8 +88,10 @@ export default function Drill() {
 
       const ordered = mode === 'cram' ? [...dueNow, ...fresh, ...later] : [...dueNow, ...fresh];
 
+      const session = ordered.slice(0, sessionSize);
       setProgressMap(map);
-      setQueue(ordered.slice(0, sessionSize));
+      setQueue(session);
+      setSessionTotal(session.length);
       setScopeLabel(named?.title || named?.name || 'All courses');
       setSupplementalOff(!allowSupplemental && allCards.length > scoped.length);
       setLoading(false);
@@ -107,7 +110,7 @@ export default function Drill() {
     setPhase('answering');
   }, [index, card]);
 
-  const previews = useMemo(() => previewIntervals(card ? progressMap[card.id] : null), [card, progressMap]);
+  const previews = useMemo(() => previewLabels(card ? progressMap[card.id] : null), [card, progressMap]);
   const suggested = outcome ? suggestGrade(outcome) : 'good';
 
   const submit = useCallback(
@@ -162,6 +165,9 @@ export default function Drill() {
       const incoming = applyReview(before, grade);
       const crossed =
         (before?.streak || 0) < SRS.MASTERY_STREAK && incoming.streak >= SRS.MASTERY_STREAK;
+      // Short of three in a row it stays in this session's rotation, landing at an
+      // unpredictable spot so the next appearance cannot be anticipated.
+      const loopsBack = incoming.streak < SRS.MASTERY_STREAK;
 
       const saved = before
         ? await base44.entities.CardProgress.update(before.id, incoming)
@@ -195,9 +201,18 @@ export default function Drill() {
         reviewed: prev.reviewed + 1,
         correct: prev.correct + (correct ? 1 : 0),
         reinforced: prev.reinforced + (crossed ? 1 : 0),
+        done: prev.done + (loopsBack ? 0 : 1),
       }));
 
-      if (index + 1 >= queue.length) {
+      if (loopsBack) {
+        setQueue((prev) => {
+          const next = [...prev];
+          const room = next.length - index - 1;
+          const gap = Math.min(room, 3 + Math.floor(Math.random() * 8));
+          next.splice(index + 1 + gap, 0, card);
+          return next;
+        });
+      } else if (index + 1 >= queue.length) {
         base44.analytics.track({
           eventName: 'drill_session_complete',
           properties: { mode, scope: moduleId ? 'module' : blockId ? 'block' : courseId ? 'course' : 'all' },
@@ -282,7 +297,9 @@ export default function Drill() {
     );
   }
 
-  const pct = Math.round((index / queue.length) * 100);
+  const total = sessionTotal || queue.length;
+  const done = Math.min(stats.done, total);
+  const pct = total ? Math.round((done / total) * 100) : 0;
   const revealed = phase === 'reviewed' || phase === 'saving';
   const choiceCount = card.choices?.length || 0;
 
@@ -302,7 +319,7 @@ export default function Drill() {
             <p className="truncate text-xs text-muted-foreground">{scopeLabel}</p>
           </div>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {index + 1}/{queue.length}
+            {done}/{total}
           </span>
         </div>
         <div className="h-0.5 w-full bg-secondary">
