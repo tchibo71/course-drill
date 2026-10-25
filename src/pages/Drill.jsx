@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Loader2, X } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import DrillCard from '@/components/drill/DrillCard';
+import DrillSummary from '@/components/drill/DrillSummary';
+import GradePanel from '@/components/drill/GradePanel';
+import EmptyState from '@/components/EmptyState';
+import LoadingBlock from '@/components/LoadingBlock';
+import { applyAnswer, isDue, SRS } from '@/lib/srs';
+import { blankCount, cardKind, gradeObjective, isWrittenCard } from '@/lib/answerCheck';
+
+const SESSION_CAP = 40;
+
+export default function Drill() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const courseId = urlParams.get('course') || '';
+  const blockId = urlParams.get('block') || '';
+  const moduleId = urlParams.get('module') || '';
+  const mode = urlParams.get('mode') === 'cram' ? 'cram' : 'due';
+
+  const [loading, setLoading] = useState(true);
+  const [queue, setQueue] = useState([]);
+  const [progressMap, setProgressMap] = useState({});
+  const [scopeLabel, setScopeLabel] = useState('All courses');
+  const [index, setIndex] = useState(0);
+  const [phase, setPhase] = useState('answering');
+  const [selected, setSelected] = useState([]);
+  const [blanks, setBlanks] = useState([]);
+  const [text, setText] = useState('');
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [stats, setStats] = useState({ reviewed: 0, correct: 0, reinforced: 0 });
+
+  const backTo = blockId ? `/block/${blockId}` : courseId ? `/course/${courseId}` : '/';
+
+  useEffect(() => {
+    (async () => {
+      const scope = {};
+      if (moduleId) scope.module_id = moduleId;
+      else if (blockId) scope.block_id = blockId;
+      else if (courseId) scope.course_id = courseId;
+
+      const [cardPage, progPage, named] = await Promise.all([
+        base44.entities.Card.filter({ ...scope, active: true }, { limit: 300 }),
+        base44.entities.CardProgress.filter(scope, { limit: 500 }),
+        moduleId
+          ? base44.entities.Module.get(moduleId).catch(() => null)
+          : blockId
+            ? base44.entities.Block.get(blockId).catch(() => null)
+            : courseId
+              ? base44.entities.Course.get(courseId).catch(() => null)
+              : Promise.resolve(null),
+      ]);
+
+      const map = {};
+      (progPage?.items || []).forEach((p) => {
+        map[p.card_id] = p;
+      });
+
+      const fresh = [];
+      const dueNow = [];
+      const later = [];
+      (cardPage?.items || [])
+        .filter((c) => c.verification_status !== 'flagged')
+        .forEach((c) => {
+          const p = map[c.id];
+          if (!p) fresh.push(c);
+          else if (mode === 'cram' || isDue(p)) dueNow.push(c);
+          else later.push(c);
+        });
+
+      dueNow.sort((a, b) => {
+        const ad = map[a.id]?.due_date ? new Date(map[a.id].due_date).getTime() : 0;
+        const bd = map[b.id]?.due_date ? new Date(map[b.id].due_date).getTime() : 0;
+        return ad - bd;
+      });
+
+      const ordered = mode === 'cram' ? [...dueNow, ...fresh, ...later] : [...dueNow, ...fresh];
+
+      setProgressMap(map);
+      setQueue(ordered.slice(0, SESSION_CAP));
+      setScopeLabel(named?.title || named?.name || 'All courses');
+      setLoading(false);
+    })();
+  }, [courseId, blockId, moduleId, mode]);
+
+  const card = queue[index];
+  const kind = card ? cardKind(card) : 'written';
+
+  useEffect(() => {
+    setSelected([]);
+    setBlanks(card ? new Array(blankCount(card.prompt)).fill('') : []);
+    setText('');
+    setResult(null);
+    setError('');
+    setPhase('answering');
+  }, [index, card]);
+
+  const submit = useCallback(
+    async (override = {}) => {
+      if (!card || phase !== 'answering') return;
+      const picked = override.selected ?? selected;
+      const filled = override.blanks ?? blanks;
+      const written = override.text ?? text;
+
+      let payload = '';
+      if (kind === 'cloze') payload = filled.join(' ');
+      else if (kind === 'single' || kind === 'multi_select') payload = picked.join(' | ');
+      else payload = written.trim();
+
+      if (!payload) {
+        setError('Enter an answer first.');
+        return;
+      }
+
+      setError('');
+      setPhase('grading');
+
+      let outcome;
+      if (isWrittenCard(card)) {
+        const response = await base44.functions.invoke('gradeResponse', {
+          card_id: card.id,
+          user_answer: payload,
+        });
+        outcome = response?.data;
+        if (!outcome || outcome.error) {
+          setError(outcome?.error || 'The evaluator could not score that answer. Try again.');
+          setPhase('answering');
+          return;
+        }
+      } else {
+        outcome = gradeObjective(card, { selected: picked, blanks: filled });
+      }
+
+      const before = progressMap[card.id];
+      const incoming = applyAnswer(before, outcome.correct);
+      const crossedIntoMastery = (before?.streak || 0) < SRS.MASTERY_STREAK && incoming.streak >= SRS.MASTERY_STREAK;
+
+      if (before) {
+        const saved = await base44.entities.CardProgress.update(before.id, incoming);
+        setProgressMap((prev) => ({ ...prev, [card.id]: saved }));
+      } else {
+        const saved = await base44.entities.CardProgress.create({
+          card_id: card.id,
+          course_id: card.course_id,
+          block_id: card.block_id,
+          module_id: card.module_id,
+          ...incoming,
+        });
+        setProgressMap((prev) => ({ ...prev, [card.id]: saved }));
+      }
+
+      await base44.entities.Attempt.create({
+        card_id: card.id,
+        course_id: card.course_id,
+        block_id: card.block_id,
+        module_id: card.module_id,
+        card_type: card.type,
+        card_prompt: String(card.prompt || '').slice(0, 400),
+        user_answer: payload.slice(0, 2000),
+        correct: Boolean(outcome.correct),
+        score: Number(outcome.score) || 0,
+        scores: outcome.scores || undefined,
+        feedback: outcome.feedback || '',
+      });
+
+      setResult(outcome);
+      setStats((prev) => ({
+        reviewed: prev.reviewed + 1,
+        correct: prev.correct + (outcome.correct ? 1 : 0),
+        reinforced: prev.reinforced + (crossedIntoMastery ? 1 : 0),
+      }));
+      setPhase('reviewed');
+    },
+    [card, phase, selected, blanks, text, kind, progressMap]
+  );
+
+  function advance() {
+    if (index + 1 >= queue.length) {
+      base44.analytics.track({
+        eventName: 'drill_session_complete',
+        properties: { mode, scope: moduleId ? 'module' : blockId ? 'block' : courseId ? 'course' : 'all' },
+      });
+    }
+    setIndex((i) => i + 1);
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-10">
+        <LoadingBlock label="Assembling your drill" />
+      </div>
+    );
+  }
+
+  if (!queue.length) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-10">
+        <EmptyState
+          icon={ArrowRight}
+          title={mode === 'cram' ? 'No cards in this scope' : 'Nothing due right now'}
+          description={
+            mode === 'cram'
+              ? 'Build cards from a course document and they will show up here.'
+              : 'Every card in this scope is scheduled for later. Switch to cram to drill anyway — nothing is ever locked.'
+          }
+          action={
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <Link
+                to={`/drill?${new URLSearchParams({ ...(moduleId && { module: moduleId }), ...(blockId && { block: blockId }), ...(courseId && { course: courseId }), mode: 'cram' }).toString()}`}
+                className="rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
+              >
+                Cram everything
+              </Link>
+              <Link to={backTo} className="rounded-full border border-border px-5 py-3 text-sm text-muted-foreground">
+                Back
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!card) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-10">
+        <DrillSummary stats={stats} scopeLabel={scopeLabel} backTo={backTo} />
+      </div>
+    );
+  }
+
+  const pct = Math.round((index / queue.length) * 100);
+  const revealed = phase === 'reviewed';
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur-xl">
+        <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3">
+          <Link
+            to={backTo}
+            className="grid h-8 w-8 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground"
+            aria-label="Exit drill"
+          >
+            <X className="h-4 w-4" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow truncate">{mode === 'cram' ? 'Cram' : 'Due today'}</p>
+            <p className="truncate text-xs text-muted-foreground">{scopeLabel}</p>
+          </div>
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+            {index + 1}/{queue.length}
+          </span>
+        </div>
+        <div className="h-0.5 w-full bg-secondary">
+          <div className="h-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:pb-12">
+        <DrillCard
+          card={card}
+          selected={selected}
+          onPick={(choice) => {
+            if (kind === 'multi_select') {
+              setSelected((prev) =>
+                prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]
+              );
+            } else {
+              setSelected([choice]);
+              submit({ selected: [choice] });
+            }
+          }}
+          blanks={blanks}
+          onBlanks={setBlanks}
+          text={text}
+          onText={setText}
+          revealed={revealed}
+        />
+
+        {error ? <p className="mt-3 text-sm text-rose-300">{error}</p> : null}
+
+        {phase === 'reviewed' ? <GradePanel result={result} card={card} /> : null}
+
+        <div className="mt-5 flex items-center justify-between gap-3">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            {revealed
+              ? `Next in ${progressMap[card.id]?.interval_days || 1} ${(progressMap[card.id]?.interval_days || 1) === 1 ? 'day' : 'days'}`
+              : kind === 'single'
+                ? 'Tap an answer'
+                : 'Answer, then submit'}
+          </span>
+          {revealed ? (
+            <button
+              type="button"
+              onClick={advance}
+              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98]"
+            >
+              {index + 1 >= queue.length ? 'Finish' : 'Next card'}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : kind === 'single' ? null : (
+            <button
+              type="button"
+              onClick={() => submit()}
+              disabled={phase === 'grading'}
+              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98] disabled:opacity-60"
+            >
+              {phase === 'grading' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {phase === 'grading' ? 'Scoring' : 'Submit answer'}
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

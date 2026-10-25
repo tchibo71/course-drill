@@ -1,0 +1,123 @@
+{
+  "name": "Card",
+  "type": "object",
+  "properties": {
+    "course_id": {
+      "type": "string"
+    },
+    "course_name": {
+      "type": "string"
+    },
+    "block_id": {
+      "type": "string"
+    },
+    "module_id": {
+      "type": "string"
+    },
+    "module_title": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "multiple_choice",
+        "free_response",
+        "cloze",
+        "essay",
+        "connecting"
+      ]
+    },
+    "variant": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "multi_select",
+        "free_response",
+        "cloze"
+      ],
+      "default": "standard"
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "correct_choices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "answer": {
+      "type": "string"
+    },
+    "accepted_answers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "key_terms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "uploaded_pdf",
+        "supplemental"
+      ],
+      "default": "uploaded_pdf"
+    },
+    "source_citation": {
+      "type": "string"
+    },
+    "source_url": {
+      "type": "string"
+    },
+    "source_text": {
+      "type": "string"
+    },
+    "verification_status": {
+      "type": "string",
+      "enum": [
+        "unverified",
+        "verified",
+        "flagged"
+      ],
+      "default": "unverified"
+    },
+    "verification_note": {
+      "type": "string"
+    },
+    "verified_at": {
+      "type": "string"
+    },
+    "difficulty": {
+      "type": "number",
+      "default": 3
+    },
+    "position": {
+      "type": "number",
+      "default": 0
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": [
+    "prompt",
+    "type",
+    "course_id"
+  ]
+}

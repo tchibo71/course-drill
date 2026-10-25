@@ -1,0 +1,57 @@
+{
+  "name": "Module",
+  "type": "object",
+  "properties": {
+    "course_id": {
+      "type": "string"
+    },
+    "course_name": {
+      "type": "string"
+    },
+    "block_id": {
+      "type": "string"
+    },
+    "block_title": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "position": {
+      "type": "number",
+      "default": 0
+    },
+    "source_text": {
+      "type": "string"
+    },
+    "card_count": {
+      "type": "number",
+      "default": 0
+    },
+    "supplemental_count": {
+      "type": "number",
+      "default": 0
+    },
+    "generation_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "generating",
+        "ready",
+        "error"
+      ],
+      "default": "pending"
+    },
+    "generation_message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "course_id",
+    "block_id"
+  ]
+}

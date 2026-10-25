@@ -1,0 +1,61 @@
+{
+  "name": "Block",
+  "type": "object",
+  "properties": {
+    "course_id": {
+      "type": "string"
+    },
+    "course_name": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "position": {
+      "type": "number",
+      "default": 0
+    },
+    "source_file_name": {
+      "type": "string"
+    },
+    "source_file_uri": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "parsing",
+        "ready",
+        "error"
+      ],
+      "default": "queued"
+    },
+    "status_message": {
+      "type": "string"
+    },
+    "module_count": {
+      "type": "number",
+      "default": 0
+    },
+    "card_count": {
+      "type": "number",
+      "default": 0
+    },
+    "supplemental_count": {
+      "type": "number",
+      "default": 0
+    },
+    "flagged_count": {
+      "type": "number",
+      "default": 0
+    },
+    "last_verified": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "course_id"
+  ]
+}

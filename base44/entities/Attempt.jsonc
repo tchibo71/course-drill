@@ -1,0 +1,75 @@
+{
+  "name": "Attempt",
+  "type": "object",
+  "properties": {
+    "card_id": {
+      "type": "string"
+    },
+    "course_id": {
+      "type": "string"
+    },
+    "block_id": {
+      "type": "string"
+    },
+    "module_id": {
+      "type": "string"
+    },
+    "card_type": {
+      "type": "string"
+    },
+    "card_prompt": {
+      "type": "string"
+    },
+    "user_answer": {
+      "type": "string"
+    },
+    "correct": {
+      "type": "boolean",
+      "default": false
+    },
+    "score": {
+      "type": "number",
+      "default": 0
+    },
+    "scores": {
+      "type": "object",
+      "properties": {
+        "correctness": {
+          "type": "number"
+        },
+        "terminology": {
+          "type": "number"
+        },
+        "reasoning": {
+          "type": "number"
+        },
+        "application": {
+          "type": "number"
+        }
+      }
+    },
+    "feedback": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "card_id"
+  ],
+  "rls": {
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}
