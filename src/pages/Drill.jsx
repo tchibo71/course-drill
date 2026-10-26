@@ -223,6 +223,17 @@ export default function Drill() {
     [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, blockId, courseId]
   );
 
+  const handleResolved = useCallback((updated) => {
+    if (!updated?.id) return;
+    // A card the learner has flagged out does not belong in this session's rotation.
+    if (updated.verification_status === 'flagged') {
+      setQueue((prev) => prev.filter((c) => c.id !== updated.id));
+      setSessionTotal((t) => Math.max(1, t - 1));
+    } else {
+      setQueue((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+    }
+  }, []);
+
   const pickChoice = useCallback(
     (choice) => {
       if (!card) return;
@@ -337,6 +348,7 @@ export default function Drill() {
           text={text}
           onText={setText}
           revealed={revealed}
+          onResolved={handleResolved}
         />
 
         {error ? <p className="mt-3 text-sm text-rose-300">{error}</p> : null}

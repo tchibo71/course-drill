@@ -372,7 +372,13 @@ export default function BlockDetail() {
         ) : (
           <div className="surface mt-3.5 overflow-hidden">
             {visible.map((card) => (
-              <CardRow key={card.id} card={card} />
+              <CardRow
+                key={card.id}
+                card={card}
+                onResolved={(updated) =>
+                  setCards((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)))
+                }
+              />
             ))}
           </div>
         )}

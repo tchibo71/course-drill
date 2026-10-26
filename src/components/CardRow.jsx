@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { SupplementalTag, TypeTag, VerificationTag } from '@/components/Tag';
+import ChallengeButton from '@/components/challenge/ChallengeButton';
 
-export default function CardRow({ card }) {
+export default function CardRow({ card, onResolved }) {
   return (
     <div className="flex items-start gap-3 border-b border-border px-4 py-3.5 last:border-b-0">
       <div className="min-w-0 flex-1">
@@ -22,12 +23,15 @@ export default function CardRow({ card }) {
           <p className="mt-1.5 text-[11px] leading-relaxed text-rose-300/90">{card.verification_note}</p>
         ) : null}
       </div>
-      <Link
-        to={`/drill?module=${card.module_id}`}
-        className="shrink-0 rounded-full border border-border px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
-      >
-        Drill
-      </Link>
+      <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <Link
+          to={`/drill?module=${card.module_id}`}
+          className="rounded-full border border-border px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+        >
+          Drill
+        </Link>
+        <ChallengeButton card={card} onResolved={onResolved} />
+      </div>
     </div>
   );
 }

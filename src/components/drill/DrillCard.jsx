@@ -2,9 +2,10 @@ import ChoiceList from '@/components/drill/ChoiceList';
 import ClozeBody from '@/components/drill/ClozeBody';
 import WrittenBody from '@/components/drill/WrittenBody';
 import { SupplementalTag, TypeTag, VerificationTag } from '@/components/Tag';
+import ChallengeButton from '@/components/challenge/ChallengeButton';
 import { cardKind, blankAlternatives } from '@/lib/answerCheck';
 
-export default function DrillCard({ card, selected, onPick, blanks, onBlanks, text, onText, revealed }) {
+export default function DrillCard({ card, selected, onPick, blanks, onBlanks, text, onText, revealed, onResolved }) {
   const kind = cardKind(card);
   const alternatives = blankAlternatives(card);
   const scopeLabel =
@@ -30,6 +31,7 @@ export default function DrillCard({ card, selected, onPick, blanks, onBlanks, te
         <span className="ml-auto truncate font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
           {scopeLabel}
         </span>
+        <ChallengeButton card={card} onResolved={onResolved} label="Challenge" />
       </div>
 
       <div className="px-4 py-5 sm:px-5 sm:py-6">
