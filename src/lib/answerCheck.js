@@ -3,6 +3,8 @@ export function normalizeText(value) {
   return String(value || '')
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/([0-9])\s*([a-z])/g, '$1 $2')
+    .replace(/([a-z])\s*([0-9])/g, '$1 $2')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -25,31 +27,65 @@ export function blankAlternatives(card) {
   );
 }
 
+// Words a learner reasonably shortens, and the unit form they type instead of the full word.
+const WORD_ALIASES = {
+  neg: 'negative',
+  pos: 'positive',
+  ft: 'feet',
+  foot: 'feet',
+  in: 'inch',
+  hr: 'hour',
+  lb: 'pound',
+};
+
+// Words that carry no fact of their own: 'the plug wire' still fills a blank wanting 'plug wire'.
+const FILLER_WORDS = new Set([
+  'a', 'an', 'the', 'of', 'to', 'on', 'at', 'for', 'and', 'or', 'is', 'are', 'be', 'by',
+  'with', 'as', 'it', 'its', 'that', 'this', 'your', 'their',
+]);
+
+const tokenBase = (token) => WORD_ALIASES[token] || token;
+
 // One word, tolerant of the plural a learner may type: flywheel / flywheels.
 function tokenForms(token) {
-  return new Set([token, token.replace(/ies$/, 'y'), token.replace(/es$/, ''), token.replace(/s$/, '')]);
+  const base = tokenBase(token);
+  return new Set([base, base.replace(/ies$/, 'y'), base.replace(/es$/, ''), base.replace(/s$/, '')]);
 }
 
+// 'neg' carries 'negative', 'flywheel' carries 'flywheels': one word answers the other when it
+// only lengthens it or differs by a plural. Short fragments ('3', '10') are never stretched.
 function tokensMatch(a, b) {
   const forms = tokenForms(a);
   for (const form of tokenForms(b)) {
     if (forms.has(form)) return true;
   }
-  return false;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  return shorter.length >= 3 && longer.startsWith(shorter);
 }
 
-// The same words in any order, either one pluralised: 'rotating flywheel' counts as 'rotating flywheels'.
+function answerWords(text) {
+  return String(text || '')
+    .split(' ')
+    .map(tokenBase)
+    .filter((token) => token && !FILLER_WORDS.has(token));
+}
+
+// The same answer however the learner shortened or padded it, in any word order: 'the negative
+// battery terminal' counts for 'battery neg', '36 inches' does not stand in for '3 feet'.
+// Words added on top of a right answer are forgiven; a different answer never is.
 function sameAnswer(given, expected) {
   if (!given || !expected) return false;
   if (given === expected) return true;
-  const left = given.split(' ');
-  const right = expected.split(' ');
-  if (left.length !== right.length) return false;
-  const taken = new Array(right.length).fill(false);
+  const mine = answerWords(given);
+  const theirs = answerWords(expected);
+  if (!mine.length || !theirs.length) return false;
+  if (mine.length < theirs.length) return false;
+  if (mine.length - theirs.length > 2) return false;
+  const taken = new Array(mine.length).fill(false);
   const place = (i) => {
-    if (i === left.length) return true;
-    for (let j = 0; j < right.length; j += 1) {
-      if (taken[j] || !tokensMatch(left[i], right[j])) continue;
+    if (i === theirs.length) return true;
+    for (let j = 0; j < mine.length; j += 1) {
+      if (taken[j] || !tokensMatch(mine[j], theirs[i])) continue;
       taken[j] = true;
       if (place(i + 1)) return true;
       taken[j] = false;
@@ -78,6 +114,15 @@ function matchBlanks(values, expected) {
   };
   values.forEach((value, i) => {
     if (value) fill(i, new Array(expected.length).fill(false));
+  });
+
+  // A phrase the card recorded as one answer can be spread across the blanks its prompt shows
+  // ('___ ___ ___' for 'NSF Standard 40'), so an unfilled blank also accepts what was written
+  // across the blanks taken together.
+  const joined = values.filter(Boolean).join(' ');
+  expected.forEach((alts, slot) => {
+    if (owner[slot] !== -1 || !alts.length) return;
+    if (alts.some((alt) => sameAnswer(joined, alt))) owner[slot] = -2;
   });
 
   // A blank the card recorded no answer for only needs something written in it.

@@ -14,6 +14,7 @@ const RULING_SCHEMA = {
         prompt: { type: 'string' },
         answer: { type: 'string' },
         correct_choices: { type: 'array', items: { type: 'string' } },
+        accepted_answers: { type: 'array', items: { type: 'string' } },
         explanation: { type: 'string' },
       },
     },
@@ -114,7 +115,7 @@ Decide "verdict":
 - "cannot_tell" when this source simply does not settle the question either way. Never fill that gap with outside knowledge.
 
 "ruling": 1-3 short sentences addressed to the learner, quoting the words from the source that decide it so they can check you. When the source is silent, say so.
-"correction": only when "card_is_wrong" — the card rewritten so the source fully supports it: "prompt" (the question), "answer" (the fact itself, short), "explanation" (one sentence naming where the source says it, starting with "Source:"). If the card has options, keep those options, put the correct one(s) in "correct_choices" exactly as they are written in the options, and leave "prompt" and "answer" as the existing question and option. Leave every field empty when you cannot repair the card from the source alone.
+"correction": only when "card_is_wrong" — the card rewritten so the source fully supports it: "prompt" (the question), "answer" (the fact itself, short), "explanation" (one sentence naming where the source says it, starting with "Source:"). If the card has options, keep those options, put the correct one(s) in "correct_choices" exactly as they are written in the options, and leave "prompt" and "answer" as the existing question and option. If the card is fill-in-the-blank, "accepted_answers" holds the words for each blank in the order the blanks appear, copied word for word from the source, spelled out in full; keep exactly one ___ per blank so the marker count matches the number of entries, and separate other wordings a learner would accept with a pipe character. Leave every field empty when you cannot repair the card from the source alone.
 "note": one short line naming the unsupported claim, for the card's flag record.`,
       response_json_schema: RULING_SCHEMA,
     });
@@ -128,8 +129,16 @@ Decide "verdict":
       correct_choices: Array.isArray(raw.correct_choices)
         ? raw.correct_choices.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()).slice(0, 6)
         : [],
+      accepted_answers: Array.isArray(raw.accepted_answers)
+        ? raw.accepted_answers.filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim()).slice(0, 8)
+        : [],
     };
-    const repairable = Boolean(correction.prompt || correction.answer || correction.correct_choices.length);
+    const repairable = Boolean(
+      correction.prompt ||
+        correction.answer ||
+        correction.correct_choices.length ||
+        correction.accepted_answers.length
+    );
 
     return Response.json({
       verdict,

@@ -74,6 +74,8 @@ export default function ChallengeDialog({ card, open, onOpenChange, onResolved }
       if (card.variant === 'multi_select') patch.correct_choices = fix.correct_choices;
       else patch.answer = fix.correct_choices[0];
     }
+    // A fill-in-the-blank card is graded on the per-blank words, so a correction has to carry them.
+    if (card.type === 'cloze' && fix.accepted_answers?.length) patch.accepted_answers = fix.accepted_answers;
     save(patch);
   }
 

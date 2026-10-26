@@ -53,7 +53,7 @@ Card format rules (follow exactly):
 - Every card carries "source_text": the verbatim sentence or figure from the supplied material that supports it. Copy it exactly; never paraphrase, never write a summary. A card with no supporting sentence in the material must not be written at all.
 - multiple_choice: "choices" holds 4 options; "answer" must be exactly one of them (copy it verbatim); "correct_choices" is [answer].
 - multiple_choice with variant "multi_select": "choices" holds 4-6 options, "correct_choices" lists every correct option verbatim (2 or more), "answer" is a short sentence stating what the full correct set is.
-- cloze: "prompt" is a sentence from the material with every removed word replaced by three underscores ${BLANK_MARKER}. "accepted_answers" has one entry per blank in order. If a blank has several acceptable wordings, separate them with a pipe character, e.g. "3 feet|36 inches".
+- cloze: "prompt" is a sentence from the material with the removed words replaced by three underscores ${BLANK_MARKER}. One marker stands for one blank even when that blank holds several words, so the prompt has exactly as many markers as "accepted_answers" entries. Blank 1-3 words at a time, and copy them from that sentence exactly as written: never shorten, abbreviate, reorder or reword them (write "negative battery", never "battery neg"). "accepted_answers" has one entry per blank, in the order the blanks appear, each holding the words you removed for that blank. Add other wordings a learner would reasonably type, separated by a pipe character, e.g. "3 feet|36 inches|3 ft".
 - free_response: "answer" is a complete model answer of 1-2 sentences; "accepted_answers" lists 2-4 alternative short answers that should also count as correct; "key_terms" lists the terms a strong answer must use.
 - essay: "prompt" asks the learner to explain a pattern, rule or procedure in their own words and to apply it; "answer" is a 3-5 sentence model answer; "key_terms" lists the required terminology.
 - connecting with variant "free_response": the prompt names two different modules and asks how they interact.
@@ -151,15 +151,74 @@ export function normalizeCards(rawCards, ctx: CardContext) {
   return out;
 }
 
-// Loose text comparison used for objective card types.
+// Loose text comparison used for objective card types. Mirrors the learner-side matcher in
+// src/lib/answerCheck.js: the same answer in any word order, tolerant of a word the learner
+// shortens ('battery neg' for 'negative battery') or pads ('the plug wire').
+const WORD_ALIASES: Record<string, string> = {
+  neg: "negative",
+  pos: "positive",
+  ft: "feet",
+  foot: "feet",
+  in: "inch",
+  hr: "hour",
+  lb: "pound",
+};
+
+const FILLER_WORDS = new Set([
+  "a", "an", "the", "of", "to", "on", "at", "for", "and", "or", "is", "are", "be", "by",
+  "with", "as", "it", "its", "that", "this", "your", "their",
+]);
+
+function normaliseForMatch(value: string) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/([0-9])\s*([a-z])/g, "$1 $2")
+    .replace(/([a-z])\s*([0-9])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function tokenForms(token: string) {
+  const base = WORD_ALIASES[token] || token;
+  return new Set([base, base.replace(/ies$/, "y"), base.replace(/es$/, ""), base.replace(/s$/, "")]);
+}
+
+function tokensMatch(a: string, b: string) {
+  const forms = tokenForms(a);
+  for (const form of tokenForms(b)) {
+    if (forms.has(form)) return true;
+  }
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  return shorter.length >= 3 && longer.startsWith(shorter);
+}
+
+function answerWords(text: string) {
+  return normaliseForMatch(text)
+    .split(" ")
+    .map((token) => WORD_ALIASES[token] || token)
+    .filter((token) => token && !FILLER_WORDS.has(token));
+}
+
 export function isTextCorrect(given, candidates) {
-  const norm = (s) =>
-    String(s || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  const target = norm(given);
-  if (!target) return false;
-  return (candidates || []).some((c) => norm(c) === target);
+  const mine = answerWords(given);
+  if (!mine.length) return false;
+  return (candidates || []).some((candidate) => {
+    const theirs = answerWords(candidate);
+    if (!theirs.length) return false;
+    if (mine.length < theirs.length) return false;
+    if (mine.length - theirs.length > 2) return false;
+    const taken = new Array(mine.length).fill(false);
+    const place = (i: number): boolean => {
+      if (i === theirs.length) return true;
+      for (let j = 0; j < mine.length; j += 1) {
+        if (taken[j] || !tokensMatch(mine[j], theirs[i])) continue;
+        taken[j] = true;
+        if (place(i + 1)) return true;
+        taken[j] = false;
+      }
+      return false;
+    };
+    return place(0);
+  });
 }

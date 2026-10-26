@@ -64,6 +64,14 @@ export default async function (req) {
 
     const isEssay = card.type === 'essay';
     const threshold = isEssay ? 70 : 80;
+    // A short-answer card asks for the fact, so correctness carries the mark. An essay asks for
+    // the reasoning as well, and there the whole rubric weighs in.
+    const weights = isEssay
+      ? { correctness: 0.4, terminology: 0.2, reasoning: 0.2, application: 0.2 }
+      : { correctness: 0.6, terminology: 0.2, reasoning: 0.1, application: 0.1 };
+    const weightLine = Object.entries(weights)
+      .map(([key, value]) => `${key} ${Math.round(value * 100)}%`)
+      .join(', ');
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt: `You are grading a learner's written answer for a technical course drilling app. Be exact and fair. Reward substance and correct reasoning; do not reward confident but empty writing.
@@ -96,7 +104,9 @@ Score four things from 0 to 100:
 - reasoning: does the answer explain why, or show the mechanism/causal chain, rather than just asserting?
 - application: does it connect the concept to real field practice, or apply it correctly to a concrete situation?
 
-Then "score" is the overall mark (weight it: correctness 40%, terminology 20%, reasoning 20%, application 20%). Be strict: a vague or partially wrong answer should land in the 40s to 60s, not the 80s.
+Then "score" is the overall mark, weighted ${weightLine}. Be strict: a vague or partially wrong answer should land in the 40s to 60s, not the 80s.${
+        isEssay ? '' : ' A short answer that names the right fact counts as correct, even when it adds no further explanation.'
+      }
 
 "verdict": one short line.
 "feedback": 2-4 sentences for the learner. Name exactly what was missed or misstated. If the answer is good, say precisely which part was strong. Never pad with praise.
@@ -112,7 +122,10 @@ Then "score" is the overall mark (weight it: correctness 40%, terminology 20%, r
       application: clamp(result?.application),
     };
     const weighted = Math.round(
-      scores.correctness * 0.4 + scores.terminology * 0.2 + scores.reasoning * 0.2 + scores.application * 0.2
+      scores.correctness * weights.correctness +
+        scores.terminology * weights.terminology +
+        scores.reasoning * weights.reasoning +
+        scores.application * weights.application
     );
     const score = Number.isFinite(Number(result?.score)) ? clamp(result.score) : weighted;
 

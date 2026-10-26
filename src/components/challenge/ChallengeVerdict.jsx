@@ -33,6 +33,10 @@ export default function ChallengeVerdict({ verdict, card, busy, error, onApplyCo
           <p className="mt-2 text-[13px] font-medium leading-relaxed">{fix.prompt || card.prompt}</p>
           {fix.correct_choices?.length ? (
             <p className="mt-1.5 text-[12px] text-emerald-300">{fix.correct_choices.join('  ·  ')}</p>
+          ) : fix.accepted_answers?.length ? (
+            <p className="mt-1.5 text-[12px] text-emerald-300">
+              {fix.accepted_answers.map((entry) => entry.split('|')[0]).join('  ·  ')}
+            </p>
           ) : fix.answer ? (
             <p className="mt-1.5 text-[12px] text-emerald-300">{fix.answer}</p>
           ) : null}
