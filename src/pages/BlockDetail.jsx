@@ -7,6 +7,7 @@ import LoadingBlock from '@/components/LoadingBlock';
 import EmptyState from '@/components/EmptyState';
 import ModuleRow from '@/components/ModuleRow';
 import FocusedModulePanel from '@/components/block/FocusedModulePanel';
+import ModuleSelectionBar from '@/components/block/ModuleSelectionBar';
 import CardRow from '@/components/CardRow';
 import MasteryBar from '@/components/MasteryBar';
 import GradeBadge from '@/components/GradeBadge';
@@ -27,6 +28,8 @@ export default function BlockDetail() {
   const [busyId, setBusyId] = useState('');
   const [status, setStatus] = useState('');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [pickedModules, setPickedModules] = useState([]);
+  const [includeConnecting, setIncludeConnecting] = useState(true);
 
   async function load(withRefresh = false) {
     const [b, modulePage, cardPage, progressPage, coursePage] = await Promise.all([
@@ -48,6 +51,12 @@ export default function BlockDetail() {
   useEffect(() => {
     load();
   }, [blockId]);
+
+  function toggleModule(module) {
+    setPickedModules((prev) =>
+      prev.includes(module.id) ? prev.filter((id) => id !== module.id) : [...prev, module.id]
+    );
+  }
 
   const progressByCard = useMemo(() => {
     const map = {};
@@ -214,9 +223,19 @@ export default function BlockDetail() {
   const pendingCount = modules.filter((m) => !(moduleStats[m.id]?.cards > 0)).length;
   const builtModules = modules.filter((m) => moduleStats[m.id]?.cards > 0).length;
   const otherCourses = courses.filter((c) => c.id !== block.course_id);
+  const picked = modules.filter((m) => pickedModules.includes(m.id));
+  const drillParams = new URLSearchParams({
+    block: block.id,
+    modules: picked.map((m) => m.id).join(','),
+  });
+  if (!includeConnecting) drillParams.set('links', '0');
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pb-28 pt-6 lg:px-8 lg:pb-16 lg:pt-10">
+    <div
+      className={`mx-auto w-full max-w-4xl px-4 pt-6 lg:px-8 lg:pt-10 ${
+        picked.length ? 'pb-44 lg:pb-32' : 'pb-28 lg:pb-16'
+      }`}
+    >
       <Link to={`/course/${block.course_id}`} className="eyebrow transition-colors hover:text-foreground">
         ← {block.course_name || 'Course'}
       </Link>
@@ -334,6 +353,8 @@ export default function BlockDetail() {
               busy={busyId === module.id || busyId === 'all'}
               onGenerate={generate}
               onSupplemental={supplemental}
+              selected={pickedModules.includes(module.id)}
+              onSelect={toggleModule}
             />
           ))}
         </div>
@@ -393,6 +414,14 @@ export default function BlockDetail() {
           </p>
         </div>
       ) : null}
+
+      <ModuleSelectionBar
+        count={picked.length}
+        includeConnecting={includeConnecting}
+        onToggleConnecting={() => setIncludeConnecting((v) => !v)}
+        onClear={() => setPickedModules([])}
+        drillHref={`/drill?${drillParams.toString()}`}
+      />
     </div>
   );
 }

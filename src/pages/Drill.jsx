@@ -20,6 +20,16 @@ export default function Drill() {
   const courseId = urlParams.get('course') || '';
   const blockId = urlParams.get('block') || '';
   const moduleId = urlParams.get('module') || '';
+  const modulesParam = urlParams.get('modules') || '';
+  const includeLinks = urlParams.get('links') !== '0';
+  const moduleIds = useMemo(
+    () =>
+      modulesParam
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    [modulesParam]
+  );
   const mode = urlParams.get('mode') === 'cram' ? 'cram' : 'due';
 
   const [loading, setLoading] = useState(true);
@@ -42,20 +52,23 @@ export default function Drill() {
   useEffect(() => {
     (async () => {
       const scope = {};
-      if (moduleId) scope.module_id = moduleId;
+      if (moduleIds.length) scope.module_id = { $in: moduleIds };
+      else if (moduleId) scope.module_id = moduleId;
       else if (blockId) scope.block_id = blockId;
       else if (courseId) scope.course_id = courseId;
 
       const [cardPage, progPage, named, prefs] = await Promise.all([
         base44.entities.Card.filter({ ...scope, active: true }, { limit: 300 }),
         base44.entities.CardProgress.filter(scope, { limit: 500 }),
-        moduleId
-          ? base44.entities.Module.get(moduleId).catch(() => null)
-          : blockId
-            ? base44.entities.Block.get(blockId).catch(() => null)
-            : courseId
-              ? base44.entities.Course.get(courseId).catch(() => null)
-              : Promise.resolve(null),
+        moduleIds.length
+          ? base44.entities.Module.filter({ id: { $in: moduleIds } }, { limit: 60 }).catch(() => null)
+          : moduleId
+            ? base44.entities.Module.get(moduleId).catch(() => null)
+            : blockId
+              ? base44.entities.Block.get(blockId).catch(() => null)
+              : courseId
+                ? base44.entities.Course.get(courseId).catch(() => null)
+                : Promise.resolve(null),
         loadSettings(),
       ]);
 
@@ -68,7 +81,8 @@ export default function Drill() {
       const sessionSize = prefs?.settings?.session_size || FALLBACK_SESSION;
 
       const allCards = (cardPage?.items || []).filter((c) => c.verification_status !== 'flagged');
-      const scoped = allowSupplemental ? allCards : allCards.filter((c) => c.source_type !== 'supplemental');
+      const allowed = allowSupplemental ? allCards : allCards.filter((c) => c.source_type !== 'supplemental');
+      const scoped = includeLinks ? allowed : allowed.filter((c) => c.scope !== 'cross_module');
 
       const fresh = [];
       const dueNow = [];
@@ -92,11 +106,17 @@ export default function Drill() {
       setProgressMap(map);
       setQueue(session);
       setSessionTotal(session.length);
-      setScopeLabel(named?.title || named?.name || 'All courses');
+      setScopeLabel(
+        moduleIds.length
+          ? moduleIds.length === 1
+            ? named?.items?.[0]?.title || 'Module'
+            : `${moduleIds.length} modules`
+          : named?.title || named?.name || 'All courses'
+      );
       setSupplementalOff(!allowSupplemental && allCards.length > scoped.length);
       setLoading(false);
     })();
-  }, [courseId, blockId, moduleId, mode]);
+  }, [courseId, blockId, moduleId, modulesParam, includeLinks, mode]);
 
   const card = queue[index];
   const kind = card ? cardKind(card) : 'written';
@@ -215,12 +235,23 @@ export default function Drill() {
       } else if (index + 1 >= queue.length) {
         base44.analytics.track({
           eventName: 'drill_session_complete',
-          properties: { mode, scope: moduleId ? 'module' : blockId ? 'block' : courseId ? 'course' : 'all' },
+          properties: {
+            mode,
+            scope: modulesParam
+              ? 'modules'
+              : moduleId
+                ? 'module'
+                : blockId
+                  ? 'block'
+                  : courseId
+                    ? 'course'
+                    : 'all',
+          },
         });
       }
       setIndex((i) => i + 1);
     },
-    [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, blockId, courseId]
+    [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, modulesParam, blockId, courseId]
   );
 
   const handleResolved = useCallback((updated) => {
@@ -281,8 +312,10 @@ export default function Drill() {
             <div className="flex flex-wrap justify-center gap-2.5">
               <Link
                 to={`/drill?${new URLSearchParams({
+                  ...(moduleIds.length && { modules: moduleIds.join(',') }),
                   ...(moduleId && { module: moduleId }),
                   ...(blockId && { block: blockId }),
+                  ...(!includeLinks && { links: '0' }),
                   ...(courseId && { course: courseId }),
                   mode: 'cram',
                 }).toString()}`}

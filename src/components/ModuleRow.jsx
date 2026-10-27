@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { Loader2, Play, Sparkles, Wand2 } from 'lucide-react';
+import { Check, Loader2, Play, Sparkles, Wand2 } from 'lucide-react';
 import Tag from '@/components/Tag';
 import MasteryBar from '@/components/MasteryBar';
 import { cn } from '@/lib/utils';
 
-export default function ModuleRow({ module, stats, onGenerate, onSupplemental, busy, className }) {
+export default function ModuleRow({ module, stats, onGenerate, onSupplemental, busy, className, selected, onSelect }) {
   const cardCount = stats?.cards ?? module.card_count ?? 0;
   const supplemental = stats?.supplemental ?? module.supplemental_count ?? 0;
   const connecting = stats?.connecting ?? module.connecting_count ?? 0;
@@ -14,7 +14,7 @@ export default function ModuleRow({ module, stats, onGenerate, onSupplemental, b
   const ready = module.generation_status === 'ready';
 
   return (
-    <div className={cn('surface p-4', className)}>
+    <div className={cn('surface p-4', selected && 'ring-1 ring-primary/40', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -29,7 +29,26 @@ export default function ModuleRow({ module, stats, onGenerate, onSupplemental, b
             <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">{module.summary}</p>
           ) : null}
         </div>
-        <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{cardCount}</span>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">{cardCount}</span>
+          {onSelect && cardCount > 0 ? (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={Boolean(selected)}
+              aria-label={`${selected ? 'Remove' : 'Add'} ${module.title} ${selected ? 'from' : 'to'} a mixed drill`}
+              onClick={() => onSelect(module)}
+              className={cn(
+                'grid h-5 w-5 place-items-center rounded-md border transition-colors',
+                selected
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-transparent hover:border-primary/70'
+              )}
+            >
+              <Check className="h-3.5 w-3.5" strokeWidth={3} />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {cardCount > 0 ? (
