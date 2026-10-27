@@ -5,7 +5,9 @@ export default function ModuleSelectionBar({ count, includeConnecting, onToggleC
   if (!count) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 backdrop-blur-xl">
+    // Docked above the app's bottom navigation (which owns bottom-0 and sits at z-30 on phones);
+    // parking this bar at bottom-0 would hide it behind that nav and steal every tap on the button.
+    <div className="fixed inset-x-0 bottom-[calc(4rem_+_env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 backdrop-blur-xl lg:bottom-0">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-8">
         <button
           type="button"
