@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { GRADES } from '@/lib/srs';
 
-// Keyboard drilling: number keys pick a choice, then grade. Ctrl/Cmd+Enter submits written answers.
-export default function useDrillKeys({ phase, choiceCount, onGrade, onPick, onSubmit }) {
+// Keyboard drilling: number keys pick a choice, Enter moves on from the feedback.
+// Ctrl/Cmd+Enter submits written answers.
+export default function useDrillKeys({ phase, choiceCount, onNext, onPick, onSubmit }) {
   useEffect(() => {
     function onKeyDown(event) {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -16,10 +16,9 @@ export default function useDrillKeys({ phase, choiceCount, onGrade, onPick, onSu
       const digit = Number(event.key);
 
       if (phase === 'reviewed') {
-        const index = digit - 1;
-        if (index >= 0 && index < GRADES.length) {
+        if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onGrade?.(GRADES[index].value);
+          onNext?.();
         }
         return;
       }
@@ -43,5 +42,5 @@ export default function useDrillKeys({ phase, choiceCount, onGrade, onPick, onSu
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, choiceCount, onGrade, onPick, onSubmit]);
+  }, [phase, choiceCount, onNext, onPick, onSubmit]);
 }

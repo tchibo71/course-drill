@@ -5,7 +5,7 @@ import { base44 } from '@/api/base44Client';
 import DrillCard from '@/components/drill/DrillCard';
 import DrillSummary from '@/components/drill/DrillSummary';
 import GradePanel from '@/components/drill/GradePanel';
-import GradeButtons from '@/components/drill/GradeButtons';
+import AutoGradeBar from '@/components/drill/AutoGradeBar';
 import EmptyState from '@/components/EmptyState';
 import LoadingBlock from '@/components/LoadingBlock';
 import useDrillKeys from '@/hooks/useDrillKeys';
@@ -131,7 +131,8 @@ export default function Drill() {
   }, [index, card]);
 
   const previews = useMemo(() => previewLabels(card ? progressMap[card.id] : null), [card, progressMap]);
-  const suggested = outcome ? suggestGrade(outcome) : 'good';
+  // No rating to tap: the schedule follows the score the answer earned.
+  const autoGrade = outcome ? suggestGrade(outcome) : 'good';
 
   const submit = useCallback(
     async (override = {}) => {
@@ -254,6 +255,8 @@ export default function Drill() {
     [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, modulesParam, blockId, courseId]
   );
 
+  const advance = useCallback(() => chooseGrade(autoGrade), [chooseGrade, autoGrade]);
+
   const handleResolved = useCallback((updated) => {
     if (!updated?.id) return;
     // A card the learner has flagged out does not belong in this session's rotation.
@@ -281,7 +284,7 @@ export default function Drill() {
   useDrillKeys({
     phase,
     choiceCount: card?.choices?.length || 0,
-    onGrade: chooseGrade,
+    onNext: advance,
     onPick: (choiceIndex) => {
       const choice = card?.choices?.[choiceIndex];
       if (choice) pickChoice(choice);
@@ -389,17 +392,17 @@ export default function Drill() {
         {phase === 'reviewed' ? <GradePanel result={outcome} card={card} /> : null}
 
         {phase === 'reviewed' ? (
-          <GradeButtons
-            previews={previews}
-            suggested={suggested}
-            onPick={chooseGrade}
+          <AutoGradeBar
+            grade={autoGrade}
+            interval={previews?.[autoGrade]}
+            onNext={advance}
             disabled={phase !== 'reviewed'}
           />
         ) : null}
 
         {phase === 'reviewed' ? (
           <p className="mt-2 hidden font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:block">
-            Press 1–4 to grade
+            Press Enter for the next card
           </p>
         ) : null}
 
