@@ -94,13 +94,13 @@ export default function Drill() {
         else later.push(c);
       });
 
-      dueNow.sort((a, b) => {
-        const ad = map[a.id]?.due_date ? new Date(map[a.id].due_date).getTime() : 0;
-        const bd = map[b.id]?.due_date ? new Date(map[b.id].due_date).getTime() : 0;
-        return ad - bd;
-      });
-
       const ordered = mode === 'cram' ? [...dueNow, ...fresh, ...later] : [...dueNow, ...fresh];
+      // Fisher–Yates shuffle so a multi-module session never drills in module order,
+      // and the same scope lands differently every time.
+      for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
 
       const session = ordered.slice(0, sessionSize);
       setProgressMap(map);
