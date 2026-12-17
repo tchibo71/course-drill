@@ -9,6 +9,7 @@ import AutoGradeBar from '@/components/drill/AutoGradeBar';
 import EmptyState from '@/components/EmptyState';
 import LoadingBlock from '@/components/LoadingBlock';
 import useDrillKeys from '@/hooks/useDrillKeys';
+import { Switch } from '@/components/ui/switch';
 import { loadSettings } from '@/hooks/useSettings';
 import { applyReview, isDue, previewLabels, suggestGrade, SRS } from '@/lib/srs';
 import { blankCount, cardKind, gradeObjective, isWrittenCard } from '@/lib/answerCheck';
@@ -42,6 +43,10 @@ export default function Drill() {
   const [selected, setSelected] = useState([]);
   const [blanks, setBlanks] = useState([]);
   const [text, setText] = useState('');
+  const [mechanism, setMechanism] = useState('');
+  const [labels, setLabels] = useState('');
+  const [layerStage, setLayerStage] = useState('mechanism');
+  const [twoLayer, setTwoLayer] = useState(false);
   const [outcome, setOutcome] = useState(null);
   const [error, setError] = useState('');
   const [stats, setStats] = useState({ reviewed: 0, correct: 0, reinforced: 0, done: 0 });
@@ -114,6 +119,7 @@ export default function Drill() {
           : named?.title || named?.name || 'All courses'
       );
       setSupplementalOff(!allowSupplemental && allCards.length > scoped.length);
+      setTwoLayer(prefs?.settings?.two_layer_enabled === true);
       setLoading(false);
     })();
   }, [courseId, blockId, moduleId, modulesParam, includeLinks, mode]);
@@ -125,14 +131,53 @@ export default function Drill() {
     setSelected([]);
     setBlanks(card ? new Array(blankCount(card.prompt)).fill('') : []);
     setText('');
+    setMechanism('');
+    setLabels('');
+    setLayerStage('mechanism');
     setOutcome(null);
     setError('');
     setPhase('answering');
   }, [index, card]);
 
+  const isWritten = card ? isWrittenCard(card) : false;
+  const twoLayerActive = twoLayer && isWritten;
+  const showingMechanism = twoLayerActive && layerStage === 'mechanism';
+
   const previews = useMemo(() => previewLabels(card ? progressMap[card.id] : null), [card, progressMap]);
   // No rating to tap: the schedule follows the score the answer earned.
   const autoGrade = outcome ? suggestGrade(outcome) : 'good';
+
+  // Session override: switching the mode starts the current question over cleanly.
+  const setTwoLayerMode = useCallback((on) => {
+    setTwoLayer(on);
+    setText('');
+    setMechanism('');
+    setLabels('');
+    setLayerStage('mechanism');
+    setOutcome(null);
+    setError('');
+    setPhase('answering');
+  }, []);
+
+  const continueToTerms = useCallback(() => {
+    if (!mechanism.trim()) {
+      setError('Write the mechanism first, even roughly — the terms come second.');
+      return;
+    }
+    setError('');
+    setLayerStage('labels');
+  }, [mechanism]);
+
+  const retryTwoLayer = useCallback(() => {
+    setText('');
+    setMechanism('');
+    setLabels('');
+    setLayerStage('mechanism');
+    setTwoLayer(true);
+    setOutcome(null);
+    setError('');
+    setPhase('answering');
+  }, []);
 
   const submit = useCallback(
     async (override = {}) => {
@@ -141,10 +186,23 @@ export default function Drill() {
       const filled = override.blanks ?? blanks;
       const written = override.text ?? text;
 
+      if (twoLayerActive) {
+        if (layerStage === 'mechanism') {
+          continueToTerms();
+          return;
+        }
+        if (!mechanism.trim() || !labels.trim()) {
+          setError('Fill in both layers before submitting.');
+          return;
+        }
+      }
+
       let payload = '';
       if (kind === 'cloze') payload = filled.join(' ');
       else if (kind === 'single' || kind === 'multi_select') payload = picked.join(' | ');
-      else payload = written.trim();
+      else if (twoLayerActive) {
+        payload = `MECHANISM (plain language):\n${mechanism.trim()}\n\nLABELS & TERMS:\n${labels.trim()}`;
+      } else payload = written.trim();
 
       if (!payload) {
         setError('Enter an answer first.');
@@ -159,6 +217,9 @@ export default function Drill() {
         const response = await base44.functions.invoke('gradeResponse', {
           card_id: card.id,
           user_answer: payload,
+          ...(twoLayerActive
+            ? { two_layer: true, mechanism: mechanism.trim(), labels: labels.trim() }
+            : {}),
         });
         result = response?.data;
         if (!result || result.error) {
@@ -170,11 +231,11 @@ export default function Drill() {
         result = gradeObjective(card, { selected: picked, blanks: filled });
       }
 
-      result = { ...result, _answer: payload };
+      result = { ...result, _answer: payload, _twoLayer: twoLayerActive };
       setOutcome(result);
       setPhase('reviewed');
     },
-    [card, phase, selected, blanks, text, kind]
+    [card, phase, selected, blanks, text, kind, twoLayerActive, layerStage, mechanism, labels, continueToTerms]
   );
 
   const chooseGrade = useCallback(
@@ -216,6 +277,15 @@ export default function Drill() {
         score: Number(outcome?.score) || 0,
         scores: outcome?.scores || undefined,
         feedback: outcome?.feedback || '',
+        ...(outcome?._twoLayer
+          ? {
+              two_layer: true,
+              mechanism_answer: String(mechanism || '').slice(0, 2000),
+              labels_answer: String(labels || '').slice(0, 2000),
+              mechanism_weak: Boolean(outcome?.mechanism_weak),
+              mechanism_note: String(outcome?.mechanism_note || '').slice(0, 300),
+            }
+          : {}),
       });
 
       setStats((prev) => ({
@@ -252,7 +322,7 @@ export default function Drill() {
       }
       setIndex((i) => i + 1);
     },
-    [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, modulesParam, blockId, courseId]
+    [card, phase, progressMap, outcome, index, queue.length, mode, moduleId, modulesParam, blockId, courseId, mechanism, labels]
   );
 
   const advance = useCallback(() => chooseGrade(autoGrade), [chooseGrade, autoGrade]);
@@ -372,6 +442,14 @@ export default function Drill() {
         <div className="h-0.5 w-full bg-secondary">
           <div className="h-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
         </div>
+        {isWritten && phase === 'answering' ? (
+          <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4 py-2">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              Two-layer mastery
+            </span>
+            <Switch checked={twoLayer} onCheckedChange={setTwoLayerMode} aria-label="Two-layer mastery mode" />
+          </div>
+        ) : null}
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-32 pt-5 sm:pb-12">
@@ -385,11 +463,33 @@ export default function Drill() {
           onText={setText}
           revealed={revealed}
           onResolved={handleResolved}
+          twoLayer={
+            twoLayerActive
+              ? {
+                  mechanism,
+                  labels,
+                  stage: layerStage,
+                  onMechanism: setMechanism,
+                  onLabels: setLabels,
+                  onContinue: continueToTerms,
+                }
+              : null
+          }
         />
 
         {error ? <p className="mt-3 text-sm text-rose-300">{error}</p> : null}
 
-        {phase === 'reviewed' ? <GradePanel result={outcome} card={card} /> : null}
+        {phase === 'reviewed' ? (
+          <GradePanel
+            result={outcome}
+            card={card}
+            twoLayer={
+              outcome?._twoLayer
+                ? { mechanism, labels, terms: card.key_terms || [], onRetry: retryTwoLayer }
+                : null
+            }
+          />
+        ) : null}
 
         {phase === 'reviewed' ? (
           <AutoGradeBar
@@ -409,7 +509,13 @@ export default function Drill() {
         {phase === 'answering' || phase === 'grading' ? (
           <div className="mt-5 flex items-center justify-between gap-3">
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              {kind === 'single' ? 'Tap an answer' : 'Answer, then submit'}
+              {twoLayerActive
+                ? showingMechanism
+                  ? 'Layer 1 of 2 · mechanism'
+                  : 'Layer 2 of 2 · terms'
+                : kind === 'single'
+                  ? 'Tap an answer'
+                  : 'Answer, then submit'}
               {choiceCount && kind !== 'written' ? (
                 <span className="hidden sm:inline"> · or press 1–{choiceCount}</span>
               ) : null}
@@ -422,7 +528,7 @@ export default function Drill() {
                 className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform active:scale-[0.98] disabled:opacity-60"
               >
                 {phase === 'grading' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {phase === 'grading' ? 'Scoring' : 'Submit answer'}
+                {phase === 'grading' ? 'Scoring' : showingMechanism ? 'Continue' : 'Submit answer'}
               </button>
             )}
           </div>

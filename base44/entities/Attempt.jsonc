@@ -65,6 +65,23 @@
     },
     "duration_ms": {
       "type": "number"
+    },
+    "two_layer": {
+      "type": "boolean",
+      "default": false
+    },
+    "mechanism_answer": {
+      "type": "string"
+    },
+    "labels_answer": {
+      "type": "string"
+    },
+    "mechanism_weak": {
+      "type": "boolean",
+      "default": false
+    },
+    "mechanism_note": {
+      "type": "string"
     }
   },
   "required": [

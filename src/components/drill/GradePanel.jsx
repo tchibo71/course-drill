@@ -1,5 +1,6 @@
 import { CheckCircle2, XCircle } from 'lucide-react';
 import MasteryBar from '@/components/MasteryBar';
+import TwoLayerFeedback from '@/components/drill/TwoLayerFeedback';
 import { cn } from '@/lib/utils';
 
 const RUBRIC = [
@@ -9,7 +10,7 @@ const RUBRIC = [
   { key: 'application', label: 'Application' },
 ];
 
-export default function GradePanel({ result, card }) {
+export default function GradePanel({ result, card, twoLayer }) {
   if (!result) return null;
   const good = result.correct;
   const modelAnswer = result.model_answer || card?.answer || '';
@@ -70,6 +71,17 @@ export default function GradePanel({ result, card }) {
             </span>
           ))}
         </div>
+      ) : null}
+
+      {twoLayer ? (
+        <TwoLayerFeedback
+          mechanism={twoLayer.mechanism}
+          labels={twoLayer.labels}
+          terms={twoLayer.terms}
+          weak={result.mechanism_weak}
+          note={result.mechanism_note}
+          onRetry={twoLayer.onRetry}
+        />
       ) : null}
 
       {modelAnswer ? (

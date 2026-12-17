@@ -108,6 +108,21 @@ export default function Settings() {
       </section>
 
       <section className="surface mt-3 overflow-hidden">
+        <SectionTitle title="Written answers" />
+        <SettingRow
+          label="Two-Layer Mastery Mode"
+          description="Written questions open in two steps: explain the process in plain language first, then map the technical terms onto it. The official score still comes from the full answer — the mechanism layer is only checked, never scored. You can also switch it on for a single session from the drill screen."
+          control={
+            <Switch
+              checked={settings.two_layer_enabled}
+              disabled={saving}
+              onCheckedChange={(checked) => save({ two_layer_enabled: checked })}
+            />
+          }
+        />
+      </section>
+
+      <section className="surface mt-3 overflow-hidden">
         <SectionTitle title="Card self-check" />
         <p className="px-4 pt-4 text-[12px] leading-relaxed text-muted-foreground">
           Every card is re-read against the document it came from. Anything the source cannot support is flagged and

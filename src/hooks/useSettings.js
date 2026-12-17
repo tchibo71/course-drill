@@ -3,7 +3,7 @@ import { base44 } from '@/api/base44Client';
 
 export const SESSION_SIZES = [10, 20, 40];
 
-export const DEFAULT_SETTINGS = { supplemental_enabled: true, session_size: 20 };
+export const DEFAULT_SETTINGS = { supplemental_enabled: true, session_size: 20, two_layer_enabled: false };
 
 const asItems = (result) => (Array.isArray(result) ? result : result?.items || []);
 
@@ -12,6 +12,7 @@ const normalize = (record) => ({
   session_size: SESSION_SIZES.includes(Number(record?.session_size))
     ? Number(record.session_size)
     : DEFAULT_SETTINGS.session_size,
+  two_layer_enabled: record?.two_layer_enabled === true,
 });
 
 // Reads the signed-in user's drilling preferences, falling back to defaults.

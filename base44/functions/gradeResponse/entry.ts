@@ -15,6 +15,8 @@ const GRADE_SCHEMA = {
     feedback: { type: 'string' },
     missed_terms: { type: 'array', items: { type: 'string' } },
     model_answer: { type: 'string' },
+    mechanism_weak: { type: 'boolean' },
+    mechanism_note: { type: 'string' },
   },
   required: ['score', 'correctness', 'terminology', 'reasoning', 'application', 'feedback'],
 };
@@ -34,6 +36,8 @@ export default async function (req) {
     const body = await req.json().catch(() => ({}));
     const cardId = typeof body.card_id === 'string' ? body.card_id.trim() : '';
     const userAnswer = typeof body.user_answer === 'string' ? body.user_answer.trim().slice(0, 4000) : '';
+    const twoLayer = body.two_layer === true;
+    const mechanism = typeof body.mechanism === 'string' ? body.mechanism.trim().slice(0, 2000) : '';
     if (!cardId) return Response.json({ error: 'A card is required.' }, { status: 400 });
     if (!userAnswer) return Response.json({ error: 'An answer is required.' }, { status: 400 });
 
@@ -106,6 +110,17 @@ Score four things from 0 to 100:
 
 Then "score" is the overall mark, weighted ${weightLine}. Be strict: a vague or partially wrong answer should land in the 40s to 60s, not the 80s.${
         isEssay ? '' : ' A short answer that names the right fact counts as correct, even when it adds no further explanation.'
+      }${
+        twoLayer
+          ? `
+
+TWO-LAYER MECHANISM LAYER — judge this on its own. It must NOT change "score", "correctness", "terminology", "reasoning" or "application", which are decided from the learner answer above only:
+"""
+${mechanism || '(left empty)'}
+"""
+"mechanism_weak": true when this layer does not explain the physical process, causal chain or failure mode in plain language — it is empty, very short, or mostly a list of technical terms with no account of what happens and why. False when it does explain it, even loosely or in everyday wording.
+"mechanism_note": one short sentence telling the learner what the mechanism layer lacked. Empty when "mechanism_weak" is false.`
+          : ''
       }
 
 "verdict": one short line.
@@ -129,10 +144,22 @@ Then "score" is the overall mark, weighted ${weightLine}. Be strict: a vague or 
     );
     const score = Number.isFinite(Number(result?.score)) ? clamp(result.score) : weighted;
 
+    // Light backup check: an empty or near-empty mechanism layer is weak regardless of the model.
+    const mechanismWords = mechanism ? mechanism.split(/\s+/).filter(Boolean).length : 0;
+    const tooShort = twoLayer && mechanismWords < 8;
+    const mechanismWeak = twoLayer && (tooShort || Boolean(result?.mechanism_weak));
+
     return Response.json({
       score,
       scores,
       correct: score >= threshold,
+      two_layer: twoLayer,
+      mechanism_weak: mechanismWeak,
+      mechanism_note: mechanismWeak
+        ? tooShort
+          ? 'The mechanism layer was too short to show what actually happens.'
+          : String(result?.mechanism_note || '').slice(0, 300)
+        : '',
       graded: 'evaluator',
       threshold,
       verdict: result?.verdict || '',

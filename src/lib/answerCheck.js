@@ -202,6 +202,17 @@ export function gradeObjective(card, { selected = [], blanks = [] } = {}) {
   };
 }
 
+// Whether a required term shows up in the learner's text, tolerant of punctuation,
+// case and plural forms. Used for the label-layer checklist, never for the score.
+export function termAppears(text, term) {
+  const hay = normalizeText(text);
+  const needle = normalizeText(term);
+  if (!needle) return false;
+  if (hay.includes(needle)) return true;
+  const words = needle.split(' ').filter((word) => word.length > 2);
+  return words.length > 0 && words.every((word) => hay.includes(word));
+}
+
 export const WRITTEN_KINDS = ['written', 'free_response'];
 
 export function isWrittenCard(card) {

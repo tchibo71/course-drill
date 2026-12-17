@@ -1,11 +1,23 @@
 import ChoiceList from '@/components/drill/ChoiceList';
 import ClozeBody from '@/components/drill/ClozeBody';
 import WrittenBody from '@/components/drill/WrittenBody';
+import TwoLayerWrittenBody from '@/components/drill/TwoLayerWrittenBody';
 import { SupplementalTag, TypeTag, VerificationTag } from '@/components/Tag';
 import ChallengeButton from '@/components/challenge/ChallengeButton';
 import { cardKind, blankAlternatives } from '@/lib/answerCheck';
 
-export default function DrillCard({ card, selected, onPick, blanks, onBlanks, text, onText, revealed, onResolved }) {
+export default function DrillCard({
+  card,
+  selected,
+  onPick,
+  blanks,
+  onBlanks,
+  text,
+  onText,
+  revealed,
+  onResolved,
+  twoLayer,
+}) {
   const kind = cardKind(card);
   const alternatives = blankAlternatives(card);
   const scopeLabel =
@@ -65,28 +77,34 @@ export default function DrillCard({ card, selected, onPick, blanks, onBlanks, te
             />
           ) : null}
 
-          {kind === 'written' ? (
-            <WrittenBody
-              value={text}
-              onChange={onText}
-              rows={card.type === 'essay' ? 7 : 3}
-              disabled={revealed}
-              placeholder={
-                card.type === 'essay'
-                  ? 'Explain the pattern in your own words, name the mechanism, and say how it plays out in practice.'
-                  : 'Answer in a sentence or two.'
-              }
-            />
-          ) : null}
-
-          {kind === 'free_response' ? (
-            <WrittenBody
-              value={text}
-              onChange={onText}
-              rows={5}
-              disabled={revealed}
-              placeholder="How do these connect? Explain the interaction."
-            />
+          {kind === 'written' || kind === 'free_response' ? (
+            twoLayer ? (
+              <TwoLayerWrittenBody
+                mechanism={twoLayer.mechanism}
+                labels={twoLayer.labels}
+                onMechanism={twoLayer.onMechanism}
+                onLabels={twoLayer.onLabels}
+                stage={twoLayer.stage}
+                onContinue={twoLayer.onContinue}
+                terms={card.key_terms || []}
+                disabled={revealed}
+                rows={card.type === 'essay' ? 6 : 4}
+              />
+            ) : (
+              <WrittenBody
+                value={text}
+                onChange={onText}
+                rows={kind === 'free_response' ? 5 : card.type === 'essay' ? 7 : 3}
+                disabled={revealed}
+                placeholder={
+                  kind === 'free_response'
+                    ? 'How do these connect? Explain the interaction.'
+                    : card.type === 'essay'
+                      ? 'Explain the pattern in your own words, name the mechanism, and say how it plays out in practice.'
+                      : 'Answer in a sentence or two.'
+                }
+              />
+            )
           ) : null}
         </div>
 
